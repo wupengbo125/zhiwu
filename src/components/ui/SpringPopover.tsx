@@ -20,8 +20,8 @@ interface SpringPopoverProps {
 /**
  * 仿 iOS 26 Liquid Glass 悬浮气泡菜单（Portal 到 document.body）：
  * - 半透明磨砂毛玻璃材质（.zhiwu-liquid-glass）+ 极细清脆边缘
- * - 从点击触发点直接展开，克制的单次微过冲（约 3%）后立即回落定住，收起时干脆缩回原点
- * - 自动判断上下空间，靠近底部时自动向上翻转展开
+ * - 从点击触发点快速干脆弹出（高刚度轻质量弹簧，约 95ms 到顶，轻微 Q 弹约 4.5% 后迅速定住）
+ * - 收起时干脆利落缩回原点，绝不拖泥带水
  */
 export const SpringPopover: React.FC<SpringPopoverProps> = ({
   open,
@@ -81,7 +81,7 @@ export const SpringPopover: React.FC<SpringPopoverProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.14 }}
+          transition={{ duration: 0.11 }}
           className="fixed inset-0 z-[70] bg-transparent"
           onClick={onClose}
           onTouchStart={(e) => {
@@ -95,22 +95,22 @@ export const SpringPopover: React.FC<SpringPopoverProps> = ({
             role="menu"
             initial={{
               opacity: 0,
-              scale: 0.22,
+              scale: 0.65,
             }}
             animate={{
               opacity: 1,
               scale: 1,
               transition: {
-                opacity: { duration: 0.12, ease: 'easeOut' },
-                // 克制的 iOS 原生弹簧（阻尼比 ~0.73）：展开到最大微过冲 ~3% 后轻收定住，绝不乱晃
-                scale: { type: 'spring', stiffness: 460, damping: 29, mass: 0.85 },
+                opacity: { duration: 0.09, ease: 'easeOut' },
+                // 高刚度轻质量弹簧：约 95ms 闪电弹出，轻微 Q 弹 ~4.5% 后迅速定住，绝不慢动作
+                scale: { type: 'spring', stiffness: 720, damping: 28, mass: 0.55 },
               },
             }}
             exit={{
               opacity: 0,
-              scale: 0.22,
+              scale: 0.65,
               transition: {
-                duration: 0.15,
+                duration: 0.12,
                 ease: [0.32, 0.72, 0, 1],
               },
             }}

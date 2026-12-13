@@ -275,6 +275,15 @@ export default function App() {
     const now = performance.now();
     if (!mobileDrawerOpen) {
       if (mode === 'write') return;
+      // 如果手指落在横向可滚动的代码/表格区域内，且还没滑回最左侧，先让内容滚回最左再拉出目录
+      let el = e.target as HTMLElement | null;
+      while (el && el !== document.body) {
+        if (el.scrollWidth > el.clientWidth + 2 && el.scrollLeft > 2) {
+          edgeGestureRef.current = null;
+          return;
+        }
+        el = el.parentElement;
+      }
       edgeGestureRef.current = {
         dir: 'open',
         startX: t.clientX,

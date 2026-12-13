@@ -295,10 +295,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }, [query, visibleNotes]);
 
+  const collapseKey = (folderPath: string) => `${activeRepoId || 'default'}::${folderPath}`;
+
   const toggleFolder = (folderPath: string) => {
     setOpenSwipeId(null);
     onSelectFolder(folderPath);
-    setCollapsed((prev) => ({ ...prev, [folderPath]: !prev[folderPath] }));
+    const key = collapseKey(folderPath);
+    setCollapsed((prev) => {
+      const curCollapsed = prev[key] !== false;
+      return { ...prev, [key]: !curCollapsed };
+    });
   };
 
   const openFolderMenu = (
@@ -450,7 +456,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const renderNode = (node: FolderTreeNode, depth = 0, siblingFolderPaths: string[] = []) => {
     if (node.type === 'folder') {
-      const isCollapsed = !!collapsed[node.path];
+      const isCollapsed = collapsed[collapseKey(node.path)] !== false;
       const isSelectedFolder = activeFolder === node.path;
       const isPinnedFolder = pinnedFolderSet.has(node.path);
       const childCount = node.children?.length ?? 0;
@@ -879,7 +885,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 const folderPath = menuFolder.node.path;
                 closeFolderMenu();
                 onSelectFolder(folderPath);
-                setCollapsed((prev) => ({ ...prev, [folderPath]: false }));
+                setCollapsed((prev) => ({ ...prev, [collapseKey(folderPath)]: false }));
                 onCreateNote(folderPath);
               }}
               className="w-full flex items-center gap-3 px-4 h-[44px] hover:bg-black/[0.045] active:bg-black/[0.085] transition text-left"
