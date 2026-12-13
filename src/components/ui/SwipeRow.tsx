@@ -28,13 +28,14 @@ interface SwipeRowProps {
   children: React.ReactNode;
 }
 
-const ACTION_SLOT_WIDTH = 66;
+// 紧凑圆形按钮（参考腾讯 ima）：3 个按钮总宽仅 166px，左侧标题依然清晰可见
+const ACTION_SLOT_WIDTH = 50;
 
 const TONE_BG: Record<SwipeAction['tone'], string> = {
-  blue: 'bg-[#007AFF] text-white shadow-[0_6px_16px_rgba(0,122,255,0.32)]',
-  amber: 'bg-amber-400 text-white shadow-[0_6px_16px_rgba(245,158,11,0.34)]',
-  red: 'bg-[#FF3B30] text-white shadow-[0_6px_16px_rgba(255,59,48,0.34)]',
-  neutral: 'bg-paper-ink text-paper-bg shadow-[0_6px_14px_rgba(0,0,0,0.18)]',
+  blue: 'bg-[#007AFF] text-white shadow-[0_4px_12px_rgba(0,122,255,0.30)]',
+  amber: 'bg-[#FF9500] text-white shadow-[0_4px_12px_rgba(255,149,0,0.30)]',
+  red: 'bg-[#FF3B30] text-white shadow-[0_4px_12px_rgba(255,59,48,0.30)]',
+  neutral: 'bg-paper-ink text-paper-bg shadow-[0_4px_10px_rgba(0,0,0,0.18)]',
 };
 
 interface SwipePillProps {
@@ -48,9 +49,9 @@ interface SwipePillProps {
 }
 
 /**
- * 单个 Q 弹按钮：
- * 使用 Framer Motion 欠阻尼弹簧（useSpring）驱动 scale，
- * 手指左滑越过错峰阈值时，按钮从右往左依次真实弹跳放大（0.01 -> 1.15 -> 1.0），互不粘连。
+ * 单个 Q 弹圆形按钮：
+ * 注意 Framer Motion 的 useTransform 输入区间必须严格升序 [fullThreshold, startThreshold]（负数小的在前）！
+ * 欠阻尼弹簧驱动从右往左依次真实弹跳放大（0 -> 1.14 -> 1.0）。
  */
 const SwipePill: React.FC<SwipePillProps> = ({
   action,
@@ -62,18 +63,19 @@ const SwipePill: React.FC<SwipePillProps> = ({
   onPress,
 }) => {
   const reverseIdx = total - 1 - index; // 0 = 最右侧按钮（最先弹出）
-  const step = total >= 3 ? 0.24 : 0.3;
+  const step = total >= 3 ? 0.22 : 0.28;
   const startThreshold = -(revealWidth * (0.08 + reverseIdx * step));
-  const fullThreshold = -(revealWidth * Math.min(0.95, 0.36 + reverseIdx * step));
+  const fullThreshold = -(revealWidth * Math.min(0.96, 0.38 + reverseIdx * step));
 
-  const targetScale = useTransform(x, [startThreshold, fullThreshold], [0.01, 1]);
+  // 严格升序区间：[更负的全开位置, 较浅的起跳位置] -> [1, 0.01]
+  const targetScale = useTransform(x, [fullThreshold, startThreshold], [1, 0.01]);
   const springScale = useSpring(targetScale, {
-    stiffness: 500,
-    damping: 16,
+    stiffness: 520,
+    damping: 17,
     mass: 0.6,
   });
 
-  const targetOpacity = useTransform(x, [startThreshold, startThreshold - 16], [0, 1]);
+  const targetOpacity = useTransform(x, [startThreshold - 16, startThreshold], [1, 0]);
   const springOpacity = useSpring(targetOpacity, {
     stiffness: 460,
     damping: 26,
@@ -88,15 +90,15 @@ const SwipePill: React.FC<SwipePillProps> = ({
       }}
       whileTap={{ scale: 0.86 }}
       style={{
-        width: ACTION_SLOT_WIDTH - 4,
+        width: ACTION_SLOT_WIDTH,
         scale: springScale,
         opacity: springOpacity,
       }}
-      className="flex flex-col items-center justify-center gap-1 select-none origin-center will-change-transform shrink-0"
+      className="flex flex-col items-center justify-center gap-0.5 select-none origin-center will-change-transform shrink-0"
     >
       <span
-        className={`h-8 flex items-center justify-center rounded-full transition-colors duration-150 ${
-          isConfirming ? 'w-[56px] px-1.5 bg-[#E0241A] text-white' : `w-11 ${TONE_BG[action.tone]}`
+        className={`h-9 flex items-center justify-center rounded-full transition-colors duration-150 ${
+          isConfirming ? 'w-12 px-1 bg-[#E0241A] text-white' : `w-9 ${TONE_BG[action.tone]}`
         }`}
       >
         {isConfirming ? (
@@ -107,7 +109,7 @@ const SwipePill: React.FC<SwipePillProps> = ({
           action.icon
         )}
       </span>
-      <span className="text-[10.5px] font-medium text-paper-muted leading-none whitespace-nowrap">
+      <span className="text-[10px] font-medium text-paper-muted leading-none whitespace-nowrap">
         {isConfirming ? '再点确认' : action.label}
       </span>
     </motion.button>
@@ -116,8 +118,8 @@ const SwipePill: React.FC<SwipePillProps> = ({
 
 /**
  * Framer Motion 物理弹簧左滑行：
- * - 标记 data-swipe-row="true"，触摸落在条目上时 100% 归条目所有，绝不被外层目录抽屉抢走
- * - 轻轻一滑松手即带初速度自动滑完余下距离，按钮依次 Q 弹弹出且间距清晰不粘连
+ * - 左滑轻划即可弹簧展开；展开后右滑仅需轻划 24px 即刻弹回关闭
+ * - 按钮区触摸隔离，点击或轻碰按钮不会误把按钮滑没
  */
 export const SwipeRow: React.FC<SwipeRowProps> = ({
   id,
@@ -130,7 +132,7 @@ export const SwipeRow: React.FC<SwipeRowProps> = ({
   children,
 }) => {
   const [confirmKey, setConfirmKey] = useState<string | null>(null);
-  const revealWidth = Math.max(1, actions.length) * ACTION_SLOT_WIDTH + 14;
+  const revealWidth = Math.max(1, actions.length) * ACTION_SLOT_WIDTH + 16;
 
   const x = useMotionValue(0);
 
@@ -155,8 +157,8 @@ export const SwipeRow: React.FC<SwipeRowProps> = ({
     if (!isOpen) setConfirmKey(null);
     const controls = animate(x, target, {
       type: 'spring',
-      stiffness: 390,
-      damping: 25,
+      stiffness: 400,
+      damping: 26,
       mass: 0.8,
     });
     return () => controls.stop();
@@ -225,7 +227,7 @@ export const SwipeRow: React.FC<SwipeRowProps> = ({
       nextX = raw * 0.14;
     } else if (raw < -revealWidth) {
       const excess = -revealWidth - raw;
-      nextX = -revealWidth - excess * 0.24;
+      nextX = -revealWidth - excess * 0.22;
     }
     x.set(nextX);
   };
@@ -235,15 +237,24 @@ export const SwipeRow: React.FC<SwipeRowProps> = ({
     if (g.locked !== 'horizontal') return;
 
     const cur = x.get();
+    const dx = cur - g.baseX;
     const vx = computeVelocity(g.samples);
-    // 轻轻左滑超过 42px 或轻甩即可自动滑完剩余距离
-    const shouldOpen = cur < -Math.min(48, revealWidth * 0.28) || vx < -220;
-    const target = shouldOpen ? -revealWidth : 0;
 
+    let shouldOpen: boolean;
+    if (g.baseX < -10) {
+      // 已展开状态：只需向右轻划 24px 或轻甩即刻关闭，告别艰难右滑
+      const shouldClose = dx > 24 || vx > 160 || cur > -revealWidth * 0.65;
+      shouldOpen = !shouldClose;
+    } else {
+      // 关闭状态：向左轻划 36px 或轻甩即刻 Q 弹展开
+      shouldOpen = cur < -36 || vx < -200;
+    }
+
+    const target = shouldOpen ? -revealWidth : 0;
     animate(x, target, {
       type: 'spring',
-      stiffness: 380,
-      damping: 23,
+      stiffness: 400,
+      damping: 25,
       mass: 0.78,
       velocity: vx,
     });
@@ -290,12 +301,15 @@ export const SwipeRow: React.FC<SwipeRowProps> = ({
       data-swipe-row={actions.length > 0 && !disabled ? 'true' : undefined}
       className={`relative overflow-hidden group touch-pan-y ${roundedClass}`}
     >
-      {/* 底层 Q 弹弹簧操作区（移动端） */}
+      {/* 底层 Q 弹圆形操作区（触摸隔离，轻碰/点击按钮不会误把按钮滑没） */}
       {!disabled && actions.length > 0 && (
         <div
-          className="md:hidden absolute inset-y-0 right-0 flex items-center justify-end gap-1.5 pr-2.5"
+          className="md:hidden absolute inset-y-0 right-0 flex items-center justify-end gap-1 pr-2.5"
           style={{ width: revealWidth }}
           aria-hidden={!isOpen}
+          onTouchStart={(e) => e.stopPropagation()}
+          onTouchMove={(e) => e.stopPropagation()}
+          onTouchEnd={(e) => e.stopPropagation()}
         >
           {actions.map((action, idx) => (
             <SwipePill

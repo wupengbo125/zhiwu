@@ -157,21 +157,22 @@ export default function App() {
     loadStringArray(PINNED_FOLDERS_KEY)
   );
 
-  // Layer 2: Permanently-mounted 1:1 interactive Framer Motion spring drawer
-  const [drawerWidth, setDrawerWidth] = useState<number>(() =>
-    typeof window !== 'undefined' ? window.innerWidth : 390
-  );
+  // Layer 2: Permanently-mounted 86vw 1:1 interactive Framer Motion spring drawer
+  // 右侧留出 14% 笔记暗遮罩区，随时点一下或左滑一下都能立刻顺滑回到笔记，绝不卡死
+  const calcDrawerWidth = () =>
+    typeof window !== 'undefined' ? Math.min(360, Math.round(window.innerWidth * 0.86)) : 335;
+  const [drawerWidth, setDrawerWidth] = useState<number>(calcDrawerWidth);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
-  const drawerX = useMotionValue(-(typeof window !== 'undefined' ? window.innerWidth : 390));
+  const drawerX = useMotionValue(-calcDrawerWidth());
   const drawerBackdropBg = useTransform(
     drawerX,
     [-drawerWidth, 0],
-    ['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0.24)']
+    ['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0.30)']
   );
 
   useEffect(() => {
     const onResize = () => {
-      const w = window.innerWidth;
+      const w = calcDrawerWidth();
       setDrawerWidth(w);
       if (!mobileDrawerOpen) {
         drawerX.set(-w);
@@ -1067,14 +1068,16 @@ export default function App() {
           ==================================================================== */}
       <motion.div
         style={{ backgroundColor: drawerBackdropBg }}
-        className={`fixed inset-0 z-40 md:hidden overflow-hidden ${
+        className={`fixed inset-0 z-40 md:hidden overflow-hidden touch-pan-y ${
           mobileDrawerOpen ? 'pointer-events-auto' : 'pointer-events-none'
         }`}
         aria-hidden={!mobileDrawerOpen}
+        onClick={() => closeMobileDrawer()}
       >
         <motion.div
-          style={{ x: drawerX }}
-          className="w-full h-full bg-paper-sidebar will-change-transform shadow-[14px_0_36px_rgba(0,0,0,0.16)]"
+          style={{ x: drawerX, width: drawerWidth }}
+          className="h-full bg-paper-sidebar will-change-transform shadow-[14px_0_36px_rgba(0,0,0,0.18)]"
+          onClick={(e) => e.stopPropagation()}
         >
           <Sidebar
             notes={notes}
