@@ -454,7 +454,7 @@ export const Editor: React.FC<EditorProps> = ({
 
   const currentFolderLabel = note?.path.includes('/')
     ? note.path.split('/').slice(0, -1).join('/')
-    : 'raw';
+    : 'one';
 
   if (!note) {
     return (

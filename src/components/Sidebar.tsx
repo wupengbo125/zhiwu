@@ -67,8 +67,8 @@ function buildTree(notes: NoteRecord[], customFolders: string[]): FolderTreeNode
     return node;
   };
 
-  // Default directory `raw` always exists so notes always have a clean home
-  ensureFolder('raw');
+  // Default directory `one` always exists so notes always have a clean home
+  ensureFolder('one');
 
   for (const folder of customFolders) {
     if (folder.trim()) ensureFolder(folder.trim());
@@ -94,8 +94,8 @@ function buildTree(notes: NoteRecord[], customFolders: string[]): FolderTreeNode
     nodes.sort((a, b) => {
       if (a.type !== b.type) return a.type === 'folder' ? -1 : 1;
       if (a.type === 'folder' && b.type === 'folder') {
-        if (a.path === 'raw') return -1;
-        if (b.path === 'raw') return 1;
+        if (a.path === 'one') return -1;
+        if (b.path === 'one') return 1;
         return a.name.localeCompare(b.name, 'zh-CN');
       }
       if (a.type === 'file' && b.type === 'file') {

@@ -38,7 +38,7 @@ const PINNED_KEY = 'zhiwu_pinned_paths_v1';
 const LAST_OPEN_KEY = 'zhiwu_last_open_path_v1';
 const SPIRIT_KEY = 'zhiwu_spirit_v1';
 const FOLDERS_KEY = 'zhiwu_folders_v1';
-const DEFAULT_FOLDER = 'raw';
+const DEFAULT_FOLDER = 'one';
 
 const WELCOME_NOTE: NoteRecord = {
   path: `${DEFAULT_FOLDER}/欢迎来到纸坞.md`,
@@ -48,7 +48,7 @@ const WELCOME_NOTE: NoteRecord = {
 
 ## 使用方式
 - [ ] 右滑屏幕或点左上角图标，拉出左侧目录；点右下角齿轮连接 GitHub 同步
-- [ ] 点右上角「+」会在当前笔记所在目录新建；未指定目录默认归入 \`raw\`
+- [ ] 点右上角「+」会在当前笔记所在目录新建；未指定目录默认归入 \`one\`
 - [ ] 目录右侧直接点「+」，可一键在该目录下新建笔记
 - [ ] 编辑时支持直接粘贴截图，自动存到仓库 \`assets/\` 目录
 `,
@@ -94,7 +94,9 @@ function loadCustomFolders(): string[] {
     const raw = localStorage.getItem(FOLDERS_KEY);
     if (!raw) return [DEFAULT_FOLDER];
     const parsed = JSON.parse(raw);
-    const list = Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+    const list = Array.isArray(parsed)
+      ? parsed.filter((x) => typeof x === 'string' && x !== 'raw')
+      : [];
     return list.includes(DEFAULT_FOLDER) ? list : [DEFAULT_FOLDER, ...list];
   } catch {
     return [DEFAULT_FOLDER];
@@ -508,7 +510,7 @@ export default function App() {
   };
 
   // Every new note ALWAYS goes into a directory:
-  // explicit folder (from folder row +) -> current note's folder -> activeFolder -> default `raw`
+  // explicit folder (from folder row +) -> current note's folder -> activeFolder -> default `one`
   const handleCreateNote = async (explicitFolder?: string) => {
     if (activePath) {
       await finalizeAutoTitleIfNeeded(activePath);
