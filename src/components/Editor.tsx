@@ -826,7 +826,7 @@ export const Editor: React.FC<EditorProps> = ({
                   }
                 }}
                 placeholder="请输入标题"
-                className={`w-full bg-transparent text-paper-ink placeholder:text-paper-muted/45 font-bold text-[22px] md:text-[26px] leading-[1.35] pb-3 mb-3 border-b border-paper-border/70 focus:outline-none ${fontClass}`}
+                className={`w-full bg-transparent text-paper-ink placeholder:text-paper-muted font-bold text-[22px] md:text-[26px] leading-[1.35] pb-3 mb-3 border-b border-paper-border focus:outline-none ${fontClass}`}
               />
 
               {/* Body Textarea with crisp leading-[1.65] (no oversized iOS caret!) */}
@@ -838,7 +838,7 @@ export const Editor: React.FC<EditorProps> = ({
                 onPaste={handlePaste}
                 placeholder="开始写正文，支持 Markdown..."
                 spellCheck={false}
-                className={`flex-1 w-full resize-none bg-transparent text-paper-ink placeholder:text-paper-muted/45 leading-[1.65] pb-28 md:pb-12 focus:outline-none ${fontClass} ${editorTextSize}`}
+                className={`flex-1 w-full resize-none bg-transparent text-paper-ink placeholder:text-paper-muted leading-[1.65] pb-28 md:pb-12 focus:outline-none ${fontClass} ${editorTextSize}`}
               />
             </div>
 
@@ -870,7 +870,7 @@ export const Editor: React.FC<EditorProps> = ({
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => insertSnippet('## ', '', '小标题')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center gap-1 text-xs font-medium text-paper-ink/80 hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
+                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center gap-1 text-xs font-medium text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
                   title="标题 (##)"
                 >
                   <Hash className="w-4 h-4" />
@@ -879,7 +879,7 @@ export const Editor: React.FC<EditorProps> = ({
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => insertSnippet('**', '**', '加粗')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink/80 hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
+                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
                   title="加粗 (**)"
                 >
                   <Bold className="w-4 h-4" />
@@ -888,7 +888,7 @@ export const Editor: React.FC<EditorProps> = ({
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => insertSnippet('==', '==', '重点')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink/80 hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
+                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
                   title="高亮 (==)"
                 >
                   <Highlighter className="w-4 h-4" />
@@ -897,7 +897,7 @@ export const Editor: React.FC<EditorProps> = ({
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => insertSnippet('- ', '', '列表项')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink/80 hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
+                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
                   title="无序列表 (-)"
                 >
                   <List className="w-4 h-4" />
@@ -906,7 +906,7 @@ export const Editor: React.FC<EditorProps> = ({
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => insertSnippet('1. ', '', '第一项')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink/80 hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
+                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
                   title="有序列表 (1.)"
                 >
                   <ListOrdered className="w-4 h-4" />
@@ -915,7 +915,7 @@ export const Editor: React.FC<EditorProps> = ({
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => insertSnippet('- [ ] ', '', '待办事项')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink/80 hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
+                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
                   title="待办清单 (- [ ])"
                 >
                   <CheckSquare className="w-4 h-4" />
@@ -924,7 +924,7 @@ export const Editor: React.FC<EditorProps> = ({
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => insertSnippet('> ', '', '引用')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink/80 hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
+                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
                   title="引用 (>)"
                 >
                   <Quote className="w-4 h-4" />
@@ -933,7 +933,7 @@ export const Editor: React.FC<EditorProps> = ({
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => insertSnippet('`', '`', '代码')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink/80 hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
+                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
                   title="行内代码 (`)"
                 >
                   <Code className="w-4 h-4" />
@@ -942,7 +942,7 @@ export const Editor: React.FC<EditorProps> = ({
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => insertSnippet('```\n', '\n```', '代码')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink/80 hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
+                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
                   title="代码块 (```)"
                 >
                   <Terminal className="w-4 h-4" />
@@ -951,7 +951,7 @@ export const Editor: React.FC<EditorProps> = ({
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => insertSnippet('\n---\n')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink/80 hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
+                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
                   title="分割线 (---)"
                 >
                   <Minus className="w-4 h-4" />
@@ -960,7 +960,7 @@ export const Editor: React.FC<EditorProps> = ({
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => insertSnippet('[', '](https://)', '链接文字')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink/80 hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
+                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
                   title="插入链接"
                 >
                   <Link2 className="w-4 h-4" />
@@ -970,7 +970,7 @@ export const Editor: React.FC<EditorProps> = ({
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => imageInputRef.current?.click()}
                   disabled={uploadingImage}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink/80 hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub disabled:opacity-40 shrink-0"
+                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub disabled:opacity-40 shrink-0"
                   title="插入图片"
                 >
                   <ImagePlus className="w-4 h-4" />
@@ -1008,7 +1008,7 @@ export const Editor: React.FC<EditorProps> = ({
                 </div>
               )}
 
-              <footer className="mt-12 pt-4 border-t border-paper-border/60 flex items-center justify-between text-[11.5px] text-paper-muted tabular-nums">
+              <footer className="mt-12 pt-4 border-t border-paper-border flex items-center justify-between text-[11.5px] text-paper-muted tabular-nums">
                 <span>
                   {wordCount} 字 · 约 {readingMinutes} 分钟 · {currentFolderLabel}
                 </span>

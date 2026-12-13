@@ -91,7 +91,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="快速跳转笔记，或输入新标题回车直接创建..."
-            className="flex-1 bg-transparent text-sm text-paper-ink placeholder:text-paper-muted/75 focus:outline-none"
+            className="flex-1 bg-transparent text-sm text-paper-ink placeholder:text-paper-muted focus:outline-none"
           />
           <button
             type="button"
@@ -136,7 +136,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                   className={`w-full text-left px-3 py-2.5 rounded-xl transition-colors ${
                     isSelected
                       ? 'bg-paper-accentSoft text-paper-ink'
-                      : 'hover:bg-paper-sub/60 text-paper-ink'
+                      : 'hover:bg-paper-sub text-paper-ink'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -166,7 +166,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           )}
         </div>
 
-        <div className="px-4 py-2 border-t border-paper-border bg-paper-sub/50 flex items-center justify-between text-[11px] text-paper-muted">
+        <div className="px-4 py-2 border-t border-paper-border bg-paper-sub flex items-center justify-between text-[11px] text-paper-muted">
           <span>↑↓ 选择 · Enter 打开 · Esc 关闭</span>
           <span>共 {visibleNotes.length} 篇</span>
         </div>

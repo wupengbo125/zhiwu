@@ -238,8 +238,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div
             className={`flex items-center justify-between pr-1.5 min-h-[42px] md:min-h-[38px] rounded-full cursor-pointer select-none text-[14px] md:text-[13.5px] transition-colors ${
               isSelectedFolder
-                ? 'bg-paper-sub/75 text-paper-ink font-semibold'
-                : 'hover:bg-paper-sub/55 text-paper-ink/85 font-medium'
+                ? 'bg-paper-sub text-paper-ink font-semibold'
+                : 'hover:bg-paper-sub text-paper-ink font-medium'
             }`}
             style={{ paddingLeft: `${12 + depth * 14}px` }}
             onClick={() => toggleFolder(node.path)}
@@ -256,7 +256,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <Folder className="w-4 h-4 shrink-0 text-paper-muted" strokeWidth={1.75} />
               )}
               <span className="truncate">{node.name}</span>
-              <span className="text-[11px] text-paper-muted/75 tabular-nums">{childCount}</span>
+              <span className="text-[11px] text-paper-muted tabular-nums">{childCount}</span>
             </div>
 
             {/* ALWAYS VISIBLE + button on every folder row (zero hover-hiding!) */}
@@ -282,7 +282,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 node.children.map((child) => renderNode(child, depth + 1))
               ) : (
                 <div
-                  className="text-[11.5px] text-paper-muted/65 py-1.5"
+                  className="text-[11.5px] text-paper-muted py-1.5"
                   style={{ paddingLeft: `${36 + depth * 14}px` }}
                 >
                   空目录 · 点右侧「+」新建
@@ -305,21 +305,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
         className={`w-full text-left flex items-center justify-between gap-2 pr-3.5 min-h-[42px] md:min-h-[38px] rounded-full text-[14.5px] md:text-[13.5px] transition-colors ${
           isActive
             ? 'bg-paper-sub text-paper-ink font-semibold'
-            : 'text-paper-ink/85 hover:bg-paper-sub/55 active:bg-paper-sub'
+            : 'text-paper-ink hover:bg-paper-sub active:bg-paper-sub'
         }`}
         style={{ paddingLeft: `${16 + depth * 14}px` }}
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <FileText
             className={`w-3.5 h-3.5 shrink-0 ${
-              isActive ? 'text-paper-ink' : 'text-paper-muted/80'
+              isActive ? 'text-paper-ink' : 'text-paper-muted'
             }`}
             strokeWidth={1.75}
           />
           <span className="truncate">{node.name}</span>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
-          {isPinned && <Star className="w-3 h-3 text-paper-ink/70 fill-current" />}
+          {isPinned && <Star className="w-3 h-3 text-paper-ink fill-current" />}
           {renderStatusDot(note)}
         </div>
       </button>
@@ -350,7 +350,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             className={`w-9 h-9 flex items-center justify-center rounded-full transition ${
               searchOpen
                 ? 'bg-paper-sub text-paper-ink'
-                : 'text-paper-ink/80 hover:bg-paper-sub/70'
+                : 'text-paper-ink hover:bg-paper-sub'
             }`}
             title="搜索笔记"
             aria-label="搜索笔记"
@@ -362,7 +362,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               type="button"
               onClick={onCloseMobile}
-              className="md:hidden w-9 h-9 flex items-center justify-center rounded-full text-paper-ink/80 hover:bg-paper-sub/70 active:scale-95 transition"
+              className="md:hidden w-9 h-9 flex items-center justify-center rounded-full text-paper-ink hover:bg-paper-sub active:scale-95 transition"
               aria-label="关闭目录"
             >
               <X className="w-[18px] h-[18px]" strokeWidth={1.9} />
@@ -382,7 +382,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="搜索标题或正文..."
-              className="w-full pl-9 pr-10 py-2 text-[13px] rounded-full bg-paper-sub/85 text-paper-ink placeholder:text-paper-muted/75 focus:outline-none focus:bg-paper-surface focus:ring-1 focus:ring-paper-borderStrong transition"
+              className="w-full pl-9 pr-10 py-2 text-[13px] rounded-full bg-paper-sub text-paper-ink placeholder:text-paper-muted focus:outline-none focus:bg-paper-surface focus:ring-1 focus:ring-paper-borderStrong transition"
             />
             {query ? (
               <button
@@ -408,7 +408,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Airy Pill Tabs: 目录 / 收藏 */}
       <div className="px-4 pb-3">
-        <div className="grid grid-cols-2 gap-1 bg-paper-sub/75 p-1 rounded-full">
+        <div className="grid grid-cols-2 gap-1 bg-paper-sub p-1 rounded-full">
           <button
             type="button"
             onClick={() => setTab('all')}
@@ -449,7 +449,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   type="button"
                   onClick={() => onSelectNote(note.path)}
                   className={`w-full text-left px-4 py-2.5 rounded-[20px] transition-colors ${
-                    isActive ? 'bg-paper-sub font-semibold' : 'hover:bg-paper-sub/55'
+                    isActive ? 'bg-paper-sub font-semibold' : 'hover:bg-paper-sub'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -479,7 +479,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   type="button"
                   onClick={() => onSelectNote(note.path)}
                   className={`w-full text-left px-4 py-2.5 rounded-[20px] transition-colors ${
-                    isActive ? 'bg-paper-sub font-semibold' : 'hover:bg-paper-sub/55'
+                    isActive ? 'bg-paper-sub font-semibold' : 'hover:bg-paper-sub'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -522,9 +522,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 type="button"
                 onClick={() => setAddingFolder(true)}
-                className="w-full flex items-center gap-2.5 px-3.5 min-h-[42px] md:min-h-[38px] rounded-full text-[14px] md:text-[13.5px] text-paper-ink/80 hover:bg-paper-sub/60 active:bg-paper-sub transition-colors"
+                className="w-full flex items-center gap-2.5 px-3.5 min-h-[42px] md:min-h-[38px] rounded-full text-[14px] md:text-[13.5px] text-paper-ink hover:bg-paper-sub active:bg-paper-sub transition-colors"
               >
-                <Plus className="w-[18px] h-[18px] text-paper-ink/75" strokeWidth={1.8} />
+                <Plus className="w-[18px] h-[18px] text-paper-ink" strokeWidth={1.8} />
                 <span>新建目录</span>
               </button>
             )}
@@ -552,7 +552,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             type="button"
             onClick={config ? onSync : onOpenSettings}
             disabled={isSyncing}
-            className="flex-1 flex items-center gap-3 px-2 py-1.5 rounded-full hover:bg-paper-sub/70 text-left transition min-w-0"
+            className="flex-1 flex items-center gap-3 px-2 py-1.5 rounded-full hover:bg-paper-sub text-left transition min-w-0"
           >
             <span className="w-9 h-9 rounded-full bg-paper-surface border border-paper-border flex items-center justify-center shrink-0 shadow-sm">
               {!isOnline ? (
@@ -584,7 +584,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={onOpenSettings}
-            className="w-10 h-10 flex items-center justify-center rounded-full text-paper-ink/80 hover:text-paper-ink hover:bg-paper-sub/75 active:scale-95 transition shrink-0"
+            className="w-10 h-10 flex items-center justify-center rounded-full text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:scale-95 transition shrink-0"
             title="设置"
             aria-label="设置"
           >

@@ -132,7 +132,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
   return (
     <div className="space-y-5">
       {/* Top Rounded Pill Switcher */}
-      <div className="grid grid-cols-2 gap-1 bg-paper-sub/90 p-1 rounded-full">
+      <div className="grid grid-cols-2 gap-1 bg-paper-sub p-1 rounded-full">
         <button
           type="button"
           onClick={() => setSection('appearance')}
@@ -162,8 +162,8 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
           {/* Group 1: Appearance Mode & Skins */}
           <div className="space-y-2">
             <span className="text-[12.5px] font-medium text-paper-muted px-2 block">外观</span>
-            <div className="rounded-[24px] bg-paper-surface border border-paper-border/70 p-4 space-y-4 shadow-[0_1px_4px_rgba(0,0,0,0.02)]">
-              <div className="grid grid-cols-3 gap-1 bg-paper-sub/85 p-1 rounded-full">
+            <div className="rounded-[24px] bg-paper-surface border border-paper-border p-4 space-y-4 shadow-[0_1px_4px_rgba(0,0,0,0.02)]">
+              <div className="grid grid-cols-3 gap-1 bg-paper-sub p-1 rounded-full">
                 {MODE_OPTIONS.map((opt) => {
                   const active = themeMode === opt.key;
                   return (
@@ -223,8 +223,8 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
                         onClick={() => onChangeSkin(opt.key)}
                         className={`p-3 rounded-[18px] border text-left transition-all ${
                           active
-                            ? 'border-paper-accent bg-paper-accentSoft/80'
-                            : 'border-paper-border bg-paper-sub/50 hover:bg-paper-sub'
+                            ? 'border-paper-accent bg-paper-accentSoft'
+                            : 'border-paper-border bg-paper-sub hover:bg-paper-sub'
                         }`}
                       >
                         <div className="flex items-center gap-2 mb-0.5">
@@ -252,7 +252,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
             <span className="text-[12.5px] font-medium text-paper-muted px-2 block">灵宠</span>
             <div
               data-spirit-perch="card"
-              className="rounded-[24px] bg-paper-surface border border-paper-border/70 p-3.5 shadow-[0_1px_4px_rgba(0,0,0,0.02)]"
+              className="rounded-[24px] bg-paper-surface border border-paper-border p-3.5 shadow-[0_1px_4px_rgba(0,0,0,0.02)]"
             >
               <div className="grid grid-cols-4 gap-2">
                 {SPIRIT_OPTIONS.map((opt) => {
@@ -264,8 +264,8 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
                       onClick={() => onChangeSpirit(opt.key)}
                       className={`flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-[18px] border transition-all ${
                         active
-                          ? 'border-paper-accent bg-paper-accentSoft/80'
-                          : 'border-transparent bg-paper-sub/55 hover:bg-paper-sub'
+                          ? 'border-paper-accent bg-paper-accentSoft'
+                          : 'border-transparent bg-paper-sub hover:bg-paper-sub'
                       }`}
                     >
                       <SpiritSprite spirit={opt.key} row={1} col={0} size={36} />
@@ -282,9 +282,9 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
           {/* Group 3: Typography */}
           <div className="space-y-2">
             <span className="text-[12.5px] font-medium text-paper-muted px-2 block">读写排版</span>
-            <div className="rounded-[24px] bg-paper-surface border border-paper-border/70 p-4 space-y-2.5 shadow-[0_1px_4px_rgba(0,0,0,0.02)]">
+            <div className="rounded-[24px] bg-paper-surface border border-paper-border p-4 space-y-2.5 shadow-[0_1px_4px_rgba(0,0,0,0.02)]">
               <div className="grid grid-cols-2 gap-2">
-                <div className="bg-paper-sub/85 p-1 rounded-full grid grid-cols-2 gap-1">
+                <div className="bg-paper-sub p-1 rounded-full grid grid-cols-2 gap-1">
                   {(['sans', 'serif'] as const).map((f) => (
                     <button
                       key={f}
@@ -300,7 +300,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
                     </button>
                   ))}
                 </div>
-                <div className="bg-paper-sub/85 p-1 rounded-full grid grid-cols-2 gap-1">
+                <div className="bg-paper-sub p-1 rounded-full grid grid-cols-2 gap-1">
                   {(['comfort', 'wide'] as const).map((w) => (
                     <button
                       key={w}
@@ -317,7 +317,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
                   ))}
                 </div>
               </div>
-              <div className="bg-paper-sub/85 p-1 rounded-full grid grid-cols-3 gap-1">
+              <div className="bg-paper-sub p-1 rounded-full grid grid-cols-3 gap-1">
                 {(
                   [
                     ['sm', '紧凑字号'],
@@ -347,7 +347,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
             <span className="text-[12.5px] font-medium text-paper-muted px-2 block">应用</span>
             <div
               data-spirit-perch="card"
-              className="rounded-[24px] bg-paper-surface border border-paper-border/70 p-4 flex items-center justify-between gap-3 shadow-[0_1px_4px_rgba(0,0,0,0.02)]"
+              className="rounded-[24px] bg-paper-surface border border-paper-border p-4 flex items-center justify-between gap-3 shadow-[0_1px_4px_rgba(0,0,0,0.02)]"
             >
               <div className="min-w-0">
                 <div className="text-[13.5px] font-semibold flex items-center gap-2">
@@ -388,7 +388,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
               </a>
             </div>
 
-            <div className="rounded-[24px] bg-paper-surface border border-paper-border/70 p-4 space-y-3.5 shadow-[0_1px_4px_rgba(0,0,0,0.02)]">
+            <div className="rounded-[24px] bg-paper-surface border border-paper-border p-4 space-y-3.5 shadow-[0_1px_4px_rgba(0,0,0,0.02)]">
               <div>
                 <label className="block text-xs text-paper-muted mb-1.5">仓库名（用户名/仓库名）</label>
                 <input
@@ -396,7 +396,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
                   value={repo}
                   onChange={(e) => setRepo(e.target.value)}
                   placeholder="例如：wupengbo125/zhiwu-notes"
-                  className="w-full px-3.5 py-2.5 text-sm rounded-2xl bg-paper-sub/70 border border-transparent focus:bg-paper-surface focus:outline-none focus:border-paper-borderStrong"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-2xl bg-paper-sub border border-transparent focus:bg-paper-surface focus:outline-none focus:border-paper-borderStrong"
                 />
               </div>
 
@@ -407,7 +407,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
                   value={branch}
                   onChange={(e) => setBranch(e.target.value)}
                   placeholder="main"
-                  className="w-full px-3.5 py-2.5 text-sm rounded-2xl bg-paper-sub/70 border border-transparent focus:bg-paper-surface focus:outline-none focus:border-paper-borderStrong"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-2xl bg-paper-sub border border-transparent focus:bg-paper-surface focus:outline-none focus:border-paper-borderStrong"
                 />
               </div>
 
@@ -420,7 +420,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
                   value={token}
                   onChange={(e) => setToken(e.target.value)}
                   placeholder="github_pat_... 或 ghp_..."
-                  className="w-full px-3.5 py-2.5 text-sm rounded-2xl bg-paper-sub/70 border border-transparent focus:bg-paper-surface focus:outline-none focus:border-paper-borderStrong font-mono"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-2xl bg-paper-sub border border-transparent focus:bg-paper-surface focus:outline-none focus:border-paper-borderStrong font-mono"
                 />
                 <p className="text-[11px] text-paper-muted mt-1.5 leading-relaxed">
                   推荐 Fine-grained Token，仅勾选该笔记仓库的 <b>Contents: Read and write</b>。
@@ -445,7 +445,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
                   type="button"
                   onClick={handleTest}
                   disabled={testing || saving}
-                  className="px-4 py-2.5 rounded-full bg-paper-sub text-paper-ink text-xs font-semibold hover:bg-paper-sub/80 disabled:opacity-50"
+                  className="px-4 py-2.5 rounded-full bg-paper-sub text-paper-ink text-xs font-semibold hover:bg-paper-sub disabled:opacity-50"
                 >
                   {testing ? '测试中...' : '测试连接'}
                 </button>
@@ -461,7 +461,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
             </div>
           </div>
 
-          <div className="rounded-[24px] bg-paper-surface border border-paper-border/70 px-4 py-3 flex items-center justify-between shadow-[0_1px_4px_rgba(0,0,0,0.02)]">
+          <div className="rounded-[24px] bg-paper-surface border border-paper-border px-4 py-3 flex items-center justify-between shadow-[0_1px_4px_rgba(0,0,0,0.02)]">
             {config ? (
               <button
                 type="button"
@@ -565,7 +565,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, ...props 
       <div
         data-spirit-modal="true"
         data-spirit-perch="card"
-        className="w-full md:max-w-[440px] h-[91dvh] md:h-auto md:max-h-[86dvh] flex flex-col rounded-t-[30px] md:rounded-[28px] zhiwu-sheet overflow-hidden"
+        className="w-full md:max-w-[440px] h-[calc(100dvh-max(env(safe-area-inset-top,0px),20px)-14px)] md:h-auto md:max-h-[86dvh] flex flex-col rounded-t-[28px] md:rounded-[28px] zhiwu-sheet overflow-hidden"
         style={{
           transform: entered ? `translateY(${dragY}px)` : 'translateY(100%)',
           transition: isDragging ? 'none' : 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)',
@@ -574,12 +574,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, ...props 
       >
         {/* iOS Top Grabber + Floating Circular X Close Button */}
         <div
-          className="relative shrink-0 pt-2.5 pb-2 px-5 select-none touch-none"
+          className="relative shrink-0 pt-2.5 pb-2 px-5 select-none touch-none cursor-grab active:cursor-grabbing"
           onTouchStart={(e) => handleTouchStart(e, true)}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
         >
-          <div className="mx-auto w-11 h-[4.5px] rounded-full bg-paper-ink/20 mb-2 md:hidden" />
+          <div
+            className="mx-auto w-11 h-[5px] rounded-full mb-2"
+            style={{ backgroundColor: 'rgba(120, 120, 128, 0.38)' }}
+          />
 
           <button
             type="button"
@@ -598,7 +601,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, ...props 
         {/* Scrollable Grouped Settings Content (also supports pull-down when scrolled to top) */}
         <div
           ref={scrollRef}
-          className="flex-1 overflow-y-auto px-4 pb-6"
+          className="flex-1 overflow-y-auto overscroll-y-contain px-4 pb-6"
           style={{ paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))' }}
           onTouchStart={(e) => handleTouchStart(e, false)}
           onTouchMove={handleTouchMove}
