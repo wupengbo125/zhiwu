@@ -810,10 +810,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onSubmit={submitSubFolder}
                 className="rounded-[20px] bg-paper-surface border border-paper-border p-3.5 space-y-2.5"
               >
-                <div className="text-[12.5px] font-medium text-paper-muted">
-                  {subFolderMode === 'child'
-                    ? `在「${menuFolder.node.name}」下新建子目录`
-                    : '新建根目录'}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[13px] font-semibold text-paper-ink">新建目录</span>
+                  <div className="inline-flex bg-paper-sub p-0.5 rounded-full text-[11.5px]">
+                    <button
+                      type="button"
+                      onClick={() => setSubFolderMode('child')}
+                      className={`px-2.5 py-0.5 rounded-full transition ${
+                        subFolderMode === 'child'
+                          ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
+                          : 'text-paper-muted'
+                      }`}
+                    >
+                      子目录
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSubFolderMode('root')}
+                      className={`px-2.5 py-0.5 rounded-full transition ${
+                        subFolderMode === 'root'
+                          ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
+                          : 'text-paper-muted'
+                      }`}
+                    >
+                      根目录
+                    </button>
+                  </div>
                 </div>
                 <input
                   type="text"
@@ -859,7 +881,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     className="w-full flex items-center gap-3 px-4 min-h-[48px] text-[14.5px] font-medium text-paper-ink hover:bg-paper-sub/60 active:bg-paper-sub transition"
                   >
                     <FilePlus className="w-[18px] h-[18px] text-paper-muted shrink-0" />
-                    <span>在此目录新建笔记</span>
+                    <span>新建笔记</span>
                   </button>
 
                   <button
@@ -871,19 +893,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     className="w-full flex items-center gap-3 px-4 min-h-[48px] text-[14.5px] font-medium text-paper-ink hover:bg-paper-sub/60 active:bg-paper-sub transition"
                   >
                     <FolderPlus className="w-[18px] h-[18px] text-paper-muted shrink-0" />
-                    <span>新建子目录</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSubFolderMode('root');
-                      setSubFolderInput('');
-                    }}
-                    className="w-full flex items-center gap-3 px-4 min-h-[48px] text-[14.5px] font-medium text-paper-ink hover:bg-paper-sub/60 active:bg-paper-sub transition"
-                  >
-                    <Folder className="w-[18px] h-[18px] text-paper-muted shrink-0" />
-                    <span>新建根目录</span>
+                    <span>新建目录</span>
                   </button>
                 </div>
 
@@ -906,7 +916,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     ) : (
                       <>
                         <Pin className="w-[18px] h-[18px] text-paper-muted shrink-0" />
-                        <span>置顶目录</span>
+                        <span>置顶</span>
                       </>
                     )}
                   </button>

@@ -40,6 +40,7 @@ const TYPO_KEY = 'zhiwu_typo_v1';
 const PINNED_KEY = 'zhiwu_pinned_paths_v1';
 const LAST_OPEN_KEY = 'zhiwu_last_open_path_v1';
 const SPIRIT_KEY = 'zhiwu_spirit_v1';
+const SPIRIT_ENABLED_KEY = 'zhiwu_spirit_enabled_v1';
 const FOLDERS_KEY = 'zhiwu_folders_v1';
 const FOLDER_ORDER_KEY = 'zhiwu_folder_order_v1';
 const PINNED_FOLDERS_KEY = 'zhiwu_pinned_folders_v1';
@@ -208,39 +209,54 @@ export default function App() {
     [drawerX, drawerWidth]
   );
 
-  // Unified 1:1 interactive touch gesture for BOTH pulling open (right-swipe on note) & pushing closed (left-swipe on drawer)
+  // Unified 1:1 interactive touch gesture for pulling open (right-swipe on note) & pushing closed (left-swipe on non-row areas of drawer)
   const edgeGestureRef = useRef<{
     dir: 'open' | 'close';
     startX: number;
     startY: number;
-    lastX: number;
-    lastTime: number;
-    vx: number;
+    samples: { x: number; t: number }[];
     locked: 'none' | 'h' | 'v';
   } | null>(null);
+
+  const computeEdgeVelocity = (samples: { x: number; t: number }[]): number => {
+    if (samples.length < 2) return 0;
+    const last = samples[samples.length - 1];
+    let first = samples[0];
+    for (let i = samples.length - 2; i >= 0; i--) {
+      if (last.t - samples[i].t >= 45) {
+        first = samples[i];
+        break;
+      }
+    }
+    const dt = Math.max(1, last.t - first.t);
+    return ((last.x - first.x) / dt) * 1000;
+  };
 
   const handleRootTouchStart = (e: React.TouchEvent) => {
     if (window.innerWidth >= 768 || settingsOpen || paletteOpen) return;
     const t = e.touches[0];
+    const now = performance.now();
     if (!mobileDrawerOpen) {
       if (mode === 'write') return;
       edgeGestureRef.current = {
         dir: 'open',
         startX: t.clientX,
         startY: t.clientY,
-        lastX: t.clientX,
-        lastTime: performance.now(),
-        vx: 0,
+        samples: [{ x: t.clientX, t: now }],
         locked: 'none',
       };
     } else {
+      // 如果手指点在可左滑的笔记/目录条目上，100% 交给条目左滑，绝不抢占成关抽屉
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-swipe-row="true"]')) {
+        edgeGestureRef.current = null;
+        return;
+      }
       edgeGestureRef.current = {
         dir: 'close',
         startX: t.clientX,
         startY: t.clientY,
-        lastX: t.clientX,
-        lastTime: performance.now(),
-        vx: 0,
+        samples: [{ x: t.clientX, t: now }],
         locked: 'none',
       };
     }
@@ -274,10 +290,8 @@ export default function App() {
 
     if (g.locked !== 'h') return;
     const now = performance.now();
-    const dt = Math.max(1, now - g.lastTime);
-    g.vx = ((t.clientX - g.lastX) / dt) * 1000;
-    g.lastX = t.clientX;
-    g.lastTime = now;
+    g.samples.push({ x: t.clientX, t: now });
+    if (g.samples.length > 6) g.samples.shift();
 
     if (g.dir === 'open') {
       const next = Math.min(0, Math.max(-drawerWidth, -drawerWidth + dx));
@@ -294,17 +308,19 @@ export default function App() {
     if (!g || g.locked !== 'h') return;
 
     const cur = drawerX.get();
+    const vx = computeEdgeVelocity(g.samples);
     if (g.dir === 'open') {
-      if (cur > -drawerWidth * 0.72 || g.vx > 340) {
-        openMobileDrawer(g.vx);
+      // 轻拉超过 52px 或轻甩即可自动滑完剩余距离
+      if (cur > -drawerWidth + 52 || vx > 220) {
+        openMobileDrawer(vx);
       } else {
-        closeMobileDrawer(g.vx);
+        closeMobileDrawer(vx);
       }
     } else {
-      if (cur < -drawerWidth * 0.24 || g.vx < -340) {
-        closeMobileDrawer(g.vx);
+      if (cur < -52 || vx < -220) {
+        closeMobileDrawer(vx);
       } else {
-        openMobileDrawer(g.vx);
+        openMobileDrawer(vx);
       }
     }
   };
@@ -314,6 +330,7 @@ export default function App() {
   const [skin, setSkin] = useState<SkinKey>(() => loadSkin());
   const [typography, setTypography] = useState<TypographyPrefs>(() => loadTypography());
   const [spirit, setSpirit] = useState<SpiritKey>(() => loadSpirit());
+  const [spiritEnabled, setSpiritEnabled] = useState<boolean>(() => localStorage.getItem(SPIRIT_ENABLED_KEY) !== 'false');
   const [pinnedPaths, setPinnedPaths] = useState<Set<string>>(() => loadPinned());
 
   const [isSyncing, setIsSyncing] = useState(false);
@@ -379,6 +396,10 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(SPIRIT_KEY, spirit);
   }, [spirit]);
+
+  useEffect(() => {
+    localStorage.setItem(SPIRIT_ENABLED_KEY, spiritEnabled ? 'true' : 'false');
+  }, [spiritEnabled]);
 
   useEffect(() => {
     localStorage.setItem(FOLDERS_KEY, JSON.stringify(customFolders));
@@ -1131,7 +1152,7 @@ export default function App() {
       {/* Full-screen Roaming Spirit Companion */}
       <FloatingSpirit
         spirit={spirit}
-        visible={true}
+        visible={spiritEnabled}
         sceneKey={spiritSceneKey}
         quietMode={mode === 'write'}
       />
@@ -1155,11 +1176,13 @@ export default function App() {
           skin={skin}
           typography={typography}
           spirit={spirit}
+          spiritEnabled={spiritEnabled}
           canInstallPwa={!!installPrompt}
           onChangeThemeMode={setThemeMode}
           onChangeSkin={setSkin}
           onChangeTypography={setTypography}
           onChangeSpirit={setSpirit}
+          onChangeSpiritEnabled={setSpiritEnabled}
           onInstallPwa={handleInstallPwa}
           onSaveConfig={handleSaveConfig}
           onDisconnect={handleDisconnect}

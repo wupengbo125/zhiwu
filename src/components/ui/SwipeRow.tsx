@@ -28,7 +28,7 @@ interface SwipeRowProps {
   children: React.ReactNode;
 }
 
-const ACTION_SLOT_WIDTH = 58;
+const ACTION_SLOT_WIDTH = 66;
 
 const TONE_BG: Record<SwipeAction['tone'], string> = {
   blue: 'bg-[#007AFF] text-white shadow-[0_6px_16px_rgba(0,122,255,0.32)]',
@@ -49,8 +49,8 @@ interface SwipePillProps {
 
 /**
  * 单个 Q 弹按钮：
- * 使用 Framer Motion 欠阻尼弹簧（useSpring）驱动 scale & offsetX，
- * 手指左滑越过每个按钮的错峰阈值时，按钮从右往左依次真实弹跳放大（0 -> 1.14 -> 1.0）。
+ * 使用 Framer Motion 欠阻尼弹簧（useSpring）驱动 scale，
+ * 手指左滑越过错峰阈值时，按钮从右往左依次真实弹跳放大（0.01 -> 1.15 -> 1.0），互不粘连。
  */
 const SwipePill: React.FC<SwipePillProps> = ({
   action,
@@ -62,28 +62,21 @@ const SwipePill: React.FC<SwipePillProps> = ({
   onPress,
 }) => {
   const reverseIdx = total - 1 - index; // 0 = 最右侧按钮（最先弹出）
-  const step = total >= 3 ? 0.22 : 0.28;
-  const startThreshold = -(revealWidth * (0.1 + reverseIdx * step));
-  const fullThreshold = -(revealWidth * Math.min(0.96, 0.42 + reverseIdx * step));
+  const step = total >= 3 ? 0.24 : 0.3;
+  const startThreshold = -(revealWidth * (0.08 + reverseIdx * step));
+  const fullThreshold = -(revealWidth * Math.min(0.95, 0.36 + reverseIdx * step));
 
   const targetScale = useTransform(x, [startThreshold, fullThreshold], [0.01, 1]);
   const springScale = useSpring(targetScale, {
-    stiffness: 540,
-    damping: 18,
-    mass: 0.62,
+    stiffness: 500,
+    damping: 16,
+    mass: 0.6,
   });
 
   const targetOpacity = useTransform(x, [startThreshold, startThreshold - 16], [0, 1]);
   const springOpacity = useSpring(targetOpacity, {
-    stiffness: 480,
+    stiffness: 460,
     damping: 26,
-  });
-
-  const targetOffsetX = useTransform(x, [startThreshold, fullThreshold], [16, 0]);
-  const springOffsetX = useSpring(targetOffsetX, {
-    stiffness: 480,
-    damping: 19,
-    mass: 0.68,
   });
 
   return (
@@ -95,16 +88,15 @@ const SwipePill: React.FC<SwipePillProps> = ({
       }}
       whileTap={{ scale: 0.86 }}
       style={{
-        width: ACTION_SLOT_WIDTH - 2,
+        width: ACTION_SLOT_WIDTH - 4,
         scale: springScale,
         opacity: springOpacity,
-        x: springOffsetX,
       }}
-      className="flex flex-col items-center justify-center gap-1 select-none origin-center will-change-transform"
+      className="flex flex-col items-center justify-center gap-1 select-none origin-center will-change-transform shrink-0"
     >
       <span
         className={`h-8 flex items-center justify-center rounded-full transition-colors duration-150 ${
-          isConfirming ? 'w-[54px] px-1.5 bg-[#E0241A] text-white' : `w-11 ${TONE_BG[action.tone]}`
+          isConfirming ? 'w-[56px] px-1.5 bg-[#E0241A] text-white' : `w-11 ${TONE_BG[action.tone]}`
         }`}
       >
         {isConfirming ? (
@@ -115,7 +107,7 @@ const SwipePill: React.FC<SwipePillProps> = ({
           action.icon
         )}
       </span>
-      <span className="text-[10px] font-medium text-paper-muted leading-none whitespace-nowrap">
+      <span className="text-[10.5px] font-medium text-paper-muted leading-none whitespace-nowrap">
         {isConfirming ? '再点确认' : action.label}
       </span>
     </motion.button>
@@ -124,8 +116,8 @@ const SwipePill: React.FC<SwipePillProps> = ({
 
 /**
  * Framer Motion 物理弹簧左滑行：
- * - 右侧 24% 边缘区起手（未展开时）自动放行给外层目录抽屉，方便大手左滑直接关目录
- * - 行内左滑触发 120fps GPU 直控 + 真实手指初速度弹簧吸附 + 按钮依次 Q 弹弹出
+ * - 标记 data-swipe-row="true"，触摸落在条目上时 100% 归条目所有，绝不被外层目录抽屉抢走
+ * - 轻轻一滑松手即带初速度自动滑完余下距离，按钮依次 Q 弹弹出且间距清晰不粘连
  */
 export const SwipeRow: React.FC<SwipeRowProps> = ({
   id,
@@ -138,7 +130,7 @@ export const SwipeRow: React.FC<SwipeRowProps> = ({
   children,
 }) => {
   const [confirmKey, setConfirmKey] = useState<string | null>(null);
-  const revealWidth = Math.max(1, actions.length) * ACTION_SLOT_WIDTH + 10;
+  const revealWidth = Math.max(1, actions.length) * ACTION_SLOT_WIDTH + 14;
 
   const x = useMotionValue(0);
 
@@ -146,22 +138,16 @@ export const SwipeRow: React.FC<SwipeRowProps> = ({
     startX: number;
     startY: number;
     baseX: number;
-    lastX: number;
-    lastTime: number;
-    vx: number;
+    samples: { x: number; t: number }[];
     locked: 'none' | 'horizontal' | 'vertical';
     moved: boolean;
-    yieldToDrawer: boolean;
   }>({
     startX: 0,
     startY: 0,
     baseX: 0,
-    lastX: 0,
-    lastTime: 0,
-    vx: 0,
+    samples: [],
     locked: 'none',
     moved: false,
-    yieldToDrawer: false,
   });
 
   useEffect(() => {
@@ -169,40 +155,45 @@ export const SwipeRow: React.FC<SwipeRowProps> = ({
     if (!isOpen) setConfirmKey(null);
     const controls = animate(x, target, {
       type: 'spring',
-      stiffness: 420,
-      damping: 27,
-      mass: 0.82,
+      stiffness: 390,
+      damping: 25,
+      mass: 0.8,
     });
     return () => controls.stop();
   }, [isOpen, revealWidth, x]);
 
+  const computeVelocity = (samples: { x: number; t: number }[]): number => {
+    if (samples.length < 2) return 0;
+    const last = samples[samples.length - 1];
+    let first = samples[0];
+    for (let i = samples.length - 2; i >= 0; i--) {
+      if (last.t - samples[i].t >= 45) {
+        first = samples[i];
+        break;
+      }
+    }
+    const dt = Math.max(1, last.t - first.t);
+    return ((last.x - first.x) / dt) * 1000;
+  };
+
   const handleTouchStart = (e: React.TouchEvent) => {
     if (disabled || actions.length === 0) return;
     const t = e.touches[0];
-    const current = x.get();
-    // 未展开时，如果手指从屏幕右侧 24% 区域起手，视为用户想大范围左滑关闭整个目录抽屉
-    const yieldToDrawer = !isOpen && current > -4 && t.clientX > window.innerWidth * 0.76;
-    if (!yieldToDrawer) {
-      x.stop();
-    }
+    x.stop();
+    const now = performance.now();
     gestureRef.current = {
       startX: t.clientX,
       startY: t.clientY,
-      baseX: current,
-      lastX: t.clientX,
-      lastTime: performance.now(),
-      vx: 0,
+      baseX: x.get(),
+      samples: [{ x: t.clientX, t: now }],
       locked: 'none',
       moved: false,
-      yieldToDrawer,
     };
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
     if (disabled || actions.length === 0) return;
     const g = gestureRef.current;
-    if (g.yieldToDrawer) return;
-
     const t = e.touches[0];
     const dx = t.clientX - g.startX;
     const dy = t.clientY - g.startY;
@@ -225,36 +216,36 @@ export const SwipeRow: React.FC<SwipeRowProps> = ({
     e.stopPropagation();
 
     const now = performance.now();
-    const dt = Math.max(1, now - g.lastTime);
-    g.vx = ((t.clientX - g.lastX) / dt) * 1000;
-    g.lastX = t.clientX;
-    g.lastTime = now;
+    g.samples.push({ x: t.clientX, t: now });
+    if (g.samples.length > 6) g.samples.shift();
 
     const raw = g.baseX + dx;
     let nextX = raw;
     if (raw > 0) {
-      nextX = raw * 0.16;
+      nextX = raw * 0.14;
     } else if (raw < -revealWidth) {
       const excess = -revealWidth - raw;
-      nextX = -revealWidth - excess * 0.26;
+      nextX = -revealWidth - excess * 0.24;
     }
     x.set(nextX);
   };
 
   const handleTouchEnd = () => {
     const g = gestureRef.current;
-    if (g.yieldToDrawer || g.locked !== 'horizontal') return;
+    if (g.locked !== 'horizontal') return;
 
     const cur = x.get();
-    const shouldOpen = cur < -revealWidth * 0.34 || g.vx < -340;
+    const vx = computeVelocity(g.samples);
+    // 轻轻左滑超过 42px 或轻甩即可自动滑完剩余距离
+    const shouldOpen = cur < -Math.min(48, revealWidth * 0.28) || vx < -220;
     const target = shouldOpen ? -revealWidth : 0;
 
     animate(x, target, {
       type: 'spring',
-      stiffness: 430,
-      damping: 24,
-      mass: 0.8,
-      velocity: g.vx,
+      stiffness: 380,
+      damping: 23,
+      mass: 0.78,
+      velocity: vx,
     });
 
     if (shouldOpen) {
@@ -295,11 +286,14 @@ export const SwipeRow: React.FC<SwipeRowProps> = ({
   };
 
   return (
-    <div className={`relative overflow-hidden group touch-pan-y ${roundedClass}`}>
+    <div
+      data-swipe-row={actions.length > 0 && !disabled ? 'true' : undefined}
+      className={`relative overflow-hidden group touch-pan-y ${roundedClass}`}
+    >
       {/* 底层 Q 弹弹簧操作区（移动端） */}
       {!disabled && actions.length > 0 && (
         <div
-          className="md:hidden absolute inset-y-0 right-0 flex items-center justify-end gap-0.5 pr-1.5"
+          className="md:hidden absolute inset-y-0 right-0 flex items-center justify-end gap-1.5 pr-2.5"
           style={{ width: revealWidth }}
           aria-hidden={!isOpen}
         >
