@@ -75,6 +75,7 @@ interface SidebarProps {
   onOpenCommandPalette: () => void;
   onSelectRepo: (repoId: string) => void;
   onOpenRepoSettings: () => void;
+  onResolveSyncIssue: (path: string, action: 'force-push' | 'use-remote' | 'discard-local') => void;
   onSync: () => void;
   onOpenSettings: () => void;
 }
@@ -204,6 +205,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenCommandPalette,
   onSelectRepo,
   onOpenRepoSettings,
+  onResolveSyncIssue,
   onSync,
   onOpenSettings,
 }) => {
@@ -223,6 +225,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   } | null>(null);
   const [confirmDeleteFolder, setConfirmDeleteFolder] = useState(false);
   const [repoMenuAnchor, setRepoMenuAnchor] = useState<PopoverAnchor | null>(null);
+  const [issuesSheetOpen, setIssuesSheetOpen] = useState(false);
 
   // Full-width BottomSheet for typing new subfolder/root folder name
   const [creatingFolderParent, setCreatingFolderParent] = useState<FolderTreeNode | null>(null);
@@ -280,8 +283,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     [notes]
   );
 
-  const conflictCount = useMemo(
-    () => notes.filter((n) => n.status === 'conflict').length,
+  const issueNotes = useMemo(
+    () => notes.filter((n) => n.status === 'conflict' || !!n.syncError),
     [notes]
   );
 
@@ -366,8 +369,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const renderStatusDot = (note: NoteRecord) => {
-    if (note.status === 'conflict') {
-      return <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" title="有冲突待处理" />;
+    if (note.syncError || note.status === 'conflict') {
+      return (
+        <span
+          className="w-2 h-2 rounded-full bg-red-500 shrink-0"
+          title={note.syncError ? `同步失败：${note.syncError}` : '同步冲突待处理'}
+        />
+      );
     }
     if (note.status === 'dirty' || note.status === 'local-only') {
       return <span className="w-1.5 h-1.5 rounded-full bg-paper-ink shrink-0" title="待同步" />;
@@ -791,11 +799,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Airy Footer Sync Row + Bottom-Right Settings Gear */}
       <div data-spirit-perch="dock" className="px-3.5 py-3 space-y-2 bg-paper-sidebar">
-        {conflictCount > 0 && (
-          <div className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400 px-2">
-            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-            <span>{conflictCount} 篇笔记有冲突，点开即可合并</span>
-          </div>
+        {issueNotes.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setIssuesSheetOpen(true)}
+            className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-red-500/12 border border-red-500/25 text-xs text-red-600 dark:text-red-400 hover:bg-red-500/18 active:scale-[0.99] transition text-left"
+          >
+            <div className="flex items-center gap-1.5 min-w-0">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span className="font-medium truncate">
+                {issueNotes.length} 篇同步异常 / 冲突，点击查看处理
+              </span>
+            </div>
+            <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+          </button>
         )}
         <div className="flex items-center justify-between gap-2">
           <div className="flex-1 flex items-center gap-2 min-w-0">
@@ -1135,6 +1152,102 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </button>
               );
             })}
+          </div>
+        </BottomSheet>
+      )}
+      {/* Actionable Sync Issues & Conflict Recovery Sheet */}
+      {issuesSheetOpen && (
+        <BottomSheet
+          title={`同步异常处理（${issueNotes.length}）`}
+          subtitle="选择单篇处理方式，不会影响其他正常笔记同步"
+          desktopMaxWidth="md:max-w-[440px]"
+          onClose={() => setIssuesSheetOpen(false)}
+        >
+          <div className="space-y-2.5 pb-2">
+            {issueNotes.length === 0 ? (
+              <div className="py-8 text-center text-xs text-paper-muted">
+                当前所有笔记都已恢复正常
+              </div>
+            ) : (
+              issueNotes.map((n) => (
+                <div
+                  key={n.path}
+                  className="rounded-[20px] bg-paper-surface border border-paper-border p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
+                        <span className="text-[13.5px] font-semibold text-paper-ink truncate">
+                          {getNoteDisplayTitle(n.path, n.content)}
+                        </span>
+                      </div>
+                      <div className="text-[11px] font-mono text-paper-muted truncate mt-0.5">
+                        {n.path}
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full bg-red-500/12 text-red-600 dark:text-red-400 text-[10.5px] font-medium shrink-0">
+                      {n.status === 'conflict'
+                        ? '多端冲突'
+                        : n.status === 'deleted'
+                          ? '删除受阻'
+                          : '上传失败'}
+                    </span>
+                  </div>
+
+                  <div className="text-[11.5px] text-paper-muted leading-relaxed bg-paper-sub/70 rounded-xl px-2.5 py-1.5 break-all">
+                    {n.syncError || '本地与云端内容不一致，请选择保留哪一侧版本'}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    {n.status !== 'deleted' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIssuesSheetOpen(false);
+                          onSelectNote(n.path);
+                        }}
+                        className="px-2.5 py-1.5 rounded-full bg-paper-sub text-paper-ink text-[11.5px] font-medium hover:bg-paper-border transition"
+                      >
+                        打开查看
+                      </button>
+                    )}
+                    {n.status !== 'deleted' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onResolveSyncIssue(n.path, 'force-push');
+                          if (issueNotes.length <= 1) setIssuesSheetOpen(false);
+                        }}
+                        className="btn-primary px-2.5 py-1.5 text-[11.5px] font-medium"
+                      >
+                        覆盖云端
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onResolveSyncIssue(n.path, 'use-remote');
+                        if (issueNotes.length <= 1) setIssuesSheetOpen(false);
+                      }}
+                      className="px-2.5 py-1.5 rounded-full bg-paper-sub text-paper-ink text-[11.5px] font-medium hover:bg-paper-border transition"
+                    >
+                      以云端为准
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onResolveSyncIssue(n.path, 'discard-local');
+                        if (issueNotes.length <= 1) setIssuesSheetOpen(false);
+                      }}
+                      className="px-2.5 py-1.5 rounded-full bg-red-500/12 text-red-600 dark:text-red-400 text-[11.5px] font-medium hover:bg-red-500/20 transition"
+                    >
+                      清除本地残留
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </BottomSheet>
       )}

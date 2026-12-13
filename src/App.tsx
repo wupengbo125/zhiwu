@@ -14,6 +14,7 @@ import {
   setActiveDbNamespace,
 } from './lib/db';
 import { syncWithGitHub } from './lib/sync';
+import { fetchFileByPath, GitHubError } from './lib/github';
 import {
   extractFirstLineTitle,
   extractHeadings,
@@ -223,8 +224,8 @@ export default function App() {
       setMobileDrawerOpen(true);
       animate(drawerX, 0, {
         type: 'spring',
-        stiffness: 460,
-        damping: 24,
+        stiffness: 560,
+        damping: 32,
         mass: 0.72,
         velocity,
       });
@@ -551,8 +552,11 @@ export default function App() {
         const res = await syncWithGitHub(cfg, (msg) => setSyncStatusText(msg));
         await reloadFromDB();
         if (!silent) {
-          if (res.conflicts > 0) {
-            showToast(`同步完成，有 ${res.conflicts} 篇笔记存在冲突`);
+          if (res.failed > 0 || res.conflicts > 0) {
+            const issues: string[] = [];
+            if (res.conflicts > 0) issues.push(`${res.conflicts} 篇冲突`);
+            if (res.failed > 0) issues.push(`${res.failed} 篇失败`);
+            showToast(`同步完成（${issues.join('，')}，点左下角红条查看处理）`);
           } else if (res.pulled === 0 && res.pushed === 0 && res.deleted === 0) {
             showToast('已是最新');
           } else {
@@ -1048,6 +1052,80 @@ export default function App() {
     if (config) runSync(config, false);
   };
 
+  const handleResolveSyncIssue = async (
+    path: string,
+    action: 'force-push' | 'use-remote' | 'discard-local'
+  ) => {
+    const note = notes.find((n) => n.path === path);
+    if (!note) return;
+
+    if (action === 'discard-local') {
+      await removeNoteRecord(path);
+      await reloadFromDB(null);
+      showToast('已清除本地卡死记录');
+      if (config && navigator.onLine) void runSync(config, false);
+      return;
+    }
+
+    if (!config) {
+      showToast('尚未连接 GitHub');
+      return;
+    }
+
+    try {
+      if (action === 'use-remote') {
+        try {
+          const remote = await fetchFileByPath(config, path);
+          await saveNote({
+            path,
+            content: remote.content,
+            sha: remote.sha,
+            updatedAt: Date.now(),
+            status: 'synced',
+            syncError: undefined,
+            conflictRemoteContent: undefined,
+            conflictRemoteSha: undefined,
+          });
+          showToast('已采用云端版本');
+        } catch (err) {
+          if (err instanceof GitHubError && err.status === 404) {
+            await removeNoteRecord(path);
+            showToast('云端已无此文件，已清理本地记录');
+          } else {
+            throw err;
+          }
+        }
+        await reloadFromDB(path);
+        return;
+      }
+
+      if (action === 'force-push') {
+        let latestSha = note.conflictRemoteSha ?? note.sha;
+        try {
+          const remote = await fetchFileByPath(config, path);
+          latestSha = remote.sha;
+        } catch (err) {
+          if (err instanceof GitHubError && err.status === 404) {
+            latestSha = undefined;
+          }
+        }
+        await saveNote({
+          ...note,
+          sha: latestSha,
+          status: latestSha ? 'dirty' : 'local-only',
+          syncError: undefined,
+          conflictRemoteContent: undefined,
+          conflictRemoteSha: undefined,
+          updatedAt: Date.now(),
+        });
+        await reloadFromDB(path);
+        await runSync(config, false);
+      }
+    } catch (err) {
+      showToast(`处理失败：${err instanceof Error ? err.message : '网络错误'}`);
+    }
+  };
+
   const persistRepos = (nextRepos: GitHubConfig[], nextActiveId: string | null) => {
     setRepos(nextRepos);
     setActiveRepoId(nextActiveId);
@@ -1235,6 +1313,7 @@ export default function App() {
               setSettingsSection('sync');
               setSettingsOpen(true);
             }}
+            onResolveSyncIssue={handleResolveSyncIssue}
             onSync={() => runSync(undefined, false)}
             onOpenSettings={() => {
               setSettingsSection('appearance');
@@ -1299,6 +1378,7 @@ export default function App() {
               setSettingsSection('sync');
               setSettingsOpen(true);
             }}
+            onResolveSyncIssue={handleResolveSyncIssue}
             onSync={() => runSync(undefined, false)}
             onOpenSettings={() => {
               // Keep Layer 2 (Directory) completely still underneath Layer 3 (Settings BottomSheet)
@@ -1332,6 +1412,7 @@ export default function App() {
         onMoveNote={handleMoveNote}
         onDeleteNote={handleDeleteNote}
         onResolveConflict={handleResolveConflict}
+        onResolveSyncIssue={handleResolveSyncIssue}
         onOpenDrawer={() => openMobileDrawer()}
         onSync={() => runSync(undefined, false)}
         onToast={showToast}

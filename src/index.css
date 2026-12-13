@@ -507,15 +507,22 @@ body {
   position: absolute;
   top: 8px;
   right: 8px;
-  font-size: 11px;
-  padding: 3px 10px;
-  border-radius: 7px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
   background: var(--paper-surface);
   color: var(--paper-muted);
   border: 1px solid var(--paper-border-strong);
   cursor: pointer;
   opacity: 0.86;
-  transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+.prose-zhiwu .zhiwu-code-copy:active {
+  transform: scale(0.92);
 }
 
 .prose-zhiwu .zhiwu-code-copy:hover {

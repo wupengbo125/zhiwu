@@ -13,6 +13,8 @@ export interface NoteRecord {
   updatedAt: number;
   /** Sync status against GitHub */
   status: NoteSyncStatus;
+  /** Last per-note sync error message if push failed (never blocks other notes) */
+  syncError?: string;
   /** Remote content preserved when a 409 conflict is detected */
   conflictRemoteContent?: string;
   /** Remote SHA preserved when a 409 conflict is detected */
@@ -64,6 +66,8 @@ export interface SyncSummary {
   pushed: number;
   deleted: number;
   conflicts: number;
+  failed: number;
+  failedPaths: string[];
   unchanged: number;
   metaUpdated?: boolean;
   timestamp: number;

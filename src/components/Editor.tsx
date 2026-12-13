@@ -6,6 +6,7 @@ import {
   CheckSquare,
   Code,
   Columns,
+  Copy,
   Edit3,
   Eye,
   Hash,
@@ -60,6 +61,7 @@ interface EditorProps {
   onMoveNote: (oldPath: string, targetFolder: string) => Promise<void>;
   onDeleteNote: (path: string) => void;
   onResolveConflict: (path: string, strategy: 'keep-local' | 'use-remote' | 'save-both') => void;
+  onResolveSyncIssue: (path: string, action: 'force-push' | 'use-remote' | 'discard-local') => void;
   onOpenDrawer: () => void;
   onSync: () => void;
   onToast: (msg: string) => void;
@@ -115,6 +117,7 @@ export const Editor: React.FC<EditorProps> = ({
   onMoveNote,
   onDeleteNote,
   onResolveConflict,
+  onResolveSyncIssue,
   onOpenDrawer,
   onSync,
   onToast,
@@ -348,15 +351,16 @@ export const Editor: React.FC<EditorProps> = ({
       return;
     }
 
-    if (target.getAttribute('data-copy-code') === '1') {
-      const wrap = target.closest('.zhiwu-code-wrap');
+    const copyBtn = target.closest('[data-copy-code="1"]') as HTMLElement | null;
+    if (copyBtn) {
+      const wrap = copyBtn.closest('.zhiwu-code-wrap');
       const code = wrap?.querySelector('code')?.textContent || '';
       if (code) {
         try {
           await navigator.clipboard.writeText(code);
-          target.textContent = '已复制';
+          copyBtn.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#10b981" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none"><path d="M20 6 9 17l-5-5"/></svg>';
           window.setTimeout(() => {
-            target.textContent = '复制';
+            copyBtn.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
           }, 1500);
         } catch {
           onToast('复制失败');
@@ -420,15 +424,19 @@ export const Editor: React.FC<EditorProps> = ({
 
   const syncBadgeLabel = !githubConfig
     ? '本地保存'
-    : isSyncing
-      ? '同步中'
-      : note?.status === 'dirty' || note?.status === 'local-only'
-        ? '待同步'
-        : '已同步';
+    : note?.syncError
+      ? `同步失败：${note.syncError}`
+      : note?.status === 'conflict'
+        ? '同步冲突'
+        : isSyncing
+          ? '同步中'
+          : note?.status === 'dirty' || note?.status === 'local-only'
+            ? '待同步'
+            : '已同步';
 
   const syncDotClass =
-    note?.status === 'conflict'
-      ? 'bg-amber-500'
+    note?.syncError || note?.status === 'conflict'
+      ? 'bg-red-500'
       : isSyncing
         ? 'bg-paper-muted animate-pulse'
         : githubConfig && note?.status === 'synced'
@@ -738,6 +746,39 @@ export const Editor: React.FC<EditorProps> = ({
         </div>
       </header>
 
+      {/* Per-Note Sync Error Banner */}
+      {note.syncError && note.status !== 'conflict' && (
+        <div className="bg-red-500/12 border-b border-red-500/25 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs mt-[calc(env(safe-area-inset-top,0px)+54px)] md:mt-0">
+          <div className="flex items-center gap-2 text-red-700 dark:text-red-300 min-w-0">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span className="break-all">同步失败：{note.syncError}</span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onSync}
+              className="btn-primary px-2.5 py-1 font-medium"
+            >
+              重试
+            </button>
+            <button
+              type="button"
+              onClick={() => onResolveSyncIssue(note.path, 'force-push')}
+              className="btn-ghost px-2.5 py-1 font-medium"
+            >
+              覆盖云端
+            </button>
+            <button
+              type="button"
+              onClick={() => onResolveSyncIssue(note.path, 'use-remote')}
+              className="btn-ghost px-2.5 py-1 font-medium"
+            >
+              采用云端
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Conflict Resolution Banner */}
       {note.status === 'conflict' && (
         <div className="bg-amber-500/15 border-b border-amber-500/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs mt-[calc(env(safe-area-inset-top,0px)+54px)] md:mt-0">
@@ -979,9 +1020,11 @@ export const Editor: React.FC<EditorProps> = ({
                     <button
                       type="button"
                       onClick={handleCopyMarkdown}
-                      className="px-2.5 py-1 rounded-full bg-paper-surface border border-paper-border text-[11.5px] font-medium text-paper-ink hover:bg-paper-sub active:scale-95 transition shrink-0"
+                      aria-label="复制代码"
+                      title="复制代码"
+                      className="w-7 h-7 rounded-lg bg-paper-surface border border-paper-border flex items-center justify-center text-paper-muted hover:text-paper-ink hover:bg-paper-sub active:scale-95 transition shrink-0"
                     >
-                      复制代码
+                      <Copy className="w-3.5 h-3.5" />
                     </button>
                   </div>
                   <div className="overflow-x-auto py-3">

@@ -124,7 +124,7 @@ export function renderMarkdown(md: string): string {
 
   safe = safe.replace(
     /<pre><code([\s\S]*?)<\/code><\/pre>/gi,
-    '<div class="zhiwu-code-wrap"><button type="button" class="zhiwu-code-copy" data-copy-code="1">复制</button><pre><code$1</code></pre></div>'
+    '<div class="zhiwu-code-wrap"><button type="button" class="zhiwu-code-copy" data-copy-code="1" aria-label="复制代码" title="复制代码"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button><pre><code$1</code></pre></div>'
   );
 
   return safe;

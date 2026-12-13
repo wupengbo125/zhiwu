@@ -73,7 +73,6 @@ export function isNoteFile(path: string, repoMode: RepoMode = 'notes', size?: nu
     return NOTE_EXT.test(path);
   }
 
-  // Code repository mode: include text/source/config files, skip build artifacts, binaries, and lockfiles
   if (typeof size === 'number' && size > MAX_CODE_FILE_BYTES) return false;
   const segments = path.split('/');
   const fileName = segments[segments.length - 1];
@@ -107,11 +106,9 @@ export function normalizeWorkspaceMeta(raw: unknown): WorkspaceMeta {
 }
 
 /**
- * Local-First incremental sync (isolated per repo namespace):
- * 1. Push local changes (new / modified / deleted notes + .zhiwu.json workspace meta) to GitHub first.
- *    If 409 Conflict occurs, preserve both versions so nothing is ever lost.
- * 2. Pull the latest Git tree from GitHub and ONLY download blobs whose SHA changed (in 5-way batches).
- * 3. Remove local notes that were deleted on GitHub (if untouched locally).
+ * Local-First incremental sync (isolated per repo namespace & per-note fault tolerance):
+ * - Stale-SHA deletes (409/422) automatically refresh remote SHA and complete deletion without deadlocking.
+ * - Any single failing note records `syncError` on itself and NEVER blocks other notes from syncing.
  */
 export async function syncWithGitHub(
   config: GitHubConfig,
@@ -125,6 +122,8 @@ export async function syncWithGitHub(
     pushed: 0,
     deleted: 0,
     conflicts: 0,
+    failed: 0,
+    failedPaths: [],
     unchanged: 0,
     metaUpdated: false,
     timestamp: Date.now(),
@@ -133,7 +132,7 @@ export async function syncWithGitHub(
   const localNotes = await getAllNotes(namespace);
   const localMap = new Map<string, NoteRecord>(localNotes.map((n) => [n.path, n]));
 
-  // Step 1: Push local pending edits & deletions
+  // Step 1: Push local pending edits & deletions (isolated per note so one error never poisons the queue)
   const pendingPush = localNotes.filter(
     (n) => n.status === 'dirty' || n.status === 'local-only' || n.status === 'deleted'
   );
@@ -150,8 +149,33 @@ export async function syncWithGitHub(
         } catch (err) {
           if (err instanceof GitHubError && err.status === 404) {
             // Already deleted remotely
+          } else if (err instanceof GitHubError && (err.status === 409 || err.status === 422)) {
+            // Stale SHA on a deleted file: fetch latest remote SHA and complete the deletion cleanly
+            try {
+              const latest = await fetchFileByPath(config, note.path);
+              await deleteFileFromGitHub(config, note.path, latest.sha);
+              summary.deleted++;
+            } catch (retryErr) {
+              if (retryErr instanceof GitHubError && retryErr.status === 404) {
+                // Already gone remotely
+              } else {
+                const msg = retryErr instanceof Error ? retryErr.message : '删除同步失败';
+                const errored: NoteRecord = { ...note, syncError: msg };
+                await saveNote(errored, namespace);
+                localMap.set(note.path, errored);
+                summary.failed++;
+                summary.failedPaths.push(note.path);
+                continue;
+              }
+            }
           } else {
-            throw err;
+            const msg = err instanceof Error ? err.message : '删除同步失败';
+            const errored: NoteRecord = { ...note, syncError: msg };
+            await saveNote(errored, namespace);
+            localMap.set(note.path, errored);
+            summary.failed++;
+            summary.failedPaths.push(note.path);
+            continue;
           }
         }
       }
@@ -166,6 +190,7 @@ export async function syncWithGitHub(
         ...note,
         sha: res.sha,
         status: 'synced',
+        syncError: undefined,
         conflictRemoteContent: undefined,
         conflictRemoteSha: undefined,
       };
@@ -176,25 +201,54 @@ export async function syncWithGitHub(
       if (err instanceof GitHubError && (err.status === 409 || err.status === 422)) {
         try {
           const remote = await fetchFileByPath(config, note.path);
-          const conflicted: NoteRecord = {
-            ...note,
-            status: 'conflict',
-            conflictRemoteContent: remote.content,
-            conflictRemoteSha: remote.sha,
-          };
-          await saveNote(conflicted, namespace);
-          localMap.set(note.path, conflicted);
-          summary.conflicts++;
-        } catch {
-          throw err;
+          if (remote.content === note.content) {
+            // Identical content already on GitHub: converge cleanly without false conflict
+            const converged: NoteRecord = {
+              ...note,
+              sha: remote.sha,
+              status: 'synced',
+              syncError: undefined,
+              conflictRemoteContent: undefined,
+              conflictRemoteSha: undefined,
+            };
+            await saveNote(converged, namespace);
+            localMap.set(note.path, converged);
+            summary.unchanged++;
+          } else {
+            const conflicted: NoteRecord = {
+              ...note,
+              status: 'conflict',
+              syncError: undefined,
+              conflictRemoteContent: remote.content,
+              conflictRemoteSha: remote.sha,
+            };
+            await saveNote(conflicted, namespace);
+            localMap.set(note.path, conflicted);
+            summary.conflicts++;
+          }
+        } catch (fetchErr) {
+          const msg =
+            fetchErr instanceof Error
+              ? fetchErr.message
+              : err.message || '同步失败（路径冲突或权限不足）';
+          const errored: NoteRecord = { ...note, syncError: msg };
+          await saveNote(errored, namespace);
+          localMap.set(note.path, errored);
+          summary.failed++;
+          summary.failedPaths.push(note.path);
         }
       } else {
-        throw err;
+        const msg = err instanceof Error ? err.message : '同步失败';
+        const errored: NoteRecord = { ...note, syncError: msg };
+        await saveNote(errored, namespace);
+        localMap.set(note.path, errored);
+        summary.failed++;
+        summary.failedPaths.push(note.path);
       }
     }
   }
 
-  // Step 1b: Push local .zhiwu.json metadata (only in notes mode, or if user explicitly dirtied it)
+  // Step 1b: Push local .zhiwu.json metadata (notes mode only)
   let localMetaRecord = await getWorkspaceMetaRecord(namespace);
   if (localMetaRecord?.dirty && repoMode === 'notes') {
     onProgress?.('同步目录配置...');
@@ -228,7 +282,7 @@ export async function syncWithGitHub(
           await saveWorkspaceMetaRecord(localMetaRecord, namespace);
           summary.metaUpdated = true;
         } catch {
-          // Non-fatal: keep dirty so next sync retries
+          // Non-fatal
         }
       }
     }
@@ -260,7 +314,7 @@ export async function syncWithGitHub(
       );
       summary.metaUpdated = true;
     } catch {
-      // Ignore malformed .zhiwu.json without breaking sync
+      // Ignore malformed .zhiwu.json
     }
   }
 
@@ -268,11 +322,11 @@ export async function syncWithGitHub(
   const toDownload = remoteBlobs.filter((blob) => {
     const existing = localMap.get(blob.path);
     if (!existing) return true;
-    if (existing.status === 'conflict') return false;
+    if (existing.status === 'conflict' || existing.status === 'deleted') return false;
     return existing.sha !== blob.sha;
   });
 
-  summary.unchanged = remoteBlobs.length - toDownload.length;
+  summary.unchanged += remoteBlobs.length - toDownload.length;
 
   const BATCH_SIZE = 5;
   let downloaded = 0;
@@ -285,15 +339,27 @@ export async function syncWithGitHub(
         const existing = localMap.get(blob.path);
 
         if (existing && (existing.status === 'dirty' || existing.status === 'local-only')) {
-          const conflicted: NoteRecord = {
-            ...existing,
-            status: 'conflict',
-            conflictRemoteContent: content,
-            conflictRemoteSha: blob.sha,
-          };
-          await saveNote(conflicted, namespace);
-          localMap.set(blob.path, conflicted);
-          summary.conflicts++;
+          if (existing.content === content) {
+            const converged: NoteRecord = {
+              ...existing,
+              sha: blob.sha,
+              status: 'synced',
+              syncError: undefined,
+            };
+            await saveNote(converged, namespace);
+            localMap.set(blob.path, converged);
+          } else {
+            const conflicted: NoteRecord = {
+              ...existing,
+              status: 'conflict',
+              syncError: undefined,
+              conflictRemoteContent: content,
+              conflictRemoteSha: blob.sha,
+            };
+            await saveNote(conflicted, namespace);
+            localMap.set(blob.path, conflicted);
+            summary.conflicts++;
+          }
         } else {
           const synced: NoteRecord = {
             path: blob.path,
@@ -301,6 +367,7 @@ export async function syncWithGitHub(
             sha: blob.sha,
             updatedAt: Date.now(),
             status: 'synced',
+            syncError: undefined,
           };
           await saveNote(synced, namespace);
           localMap.set(blob.path, synced);

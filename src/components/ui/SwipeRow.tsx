@@ -151,8 +151,8 @@ export const SwipeRow: React.FC<SwipeRowProps> = ({
     if (!isOpen) setConfirmKey(null);
     const controls = animate(x, target, {
       type: 'spring',
-      stiffness: 520,
-      damping: 25,
+      stiffness: 600,
+      damping: 32,
       mass: 0.68,
     });
     return () => controls.stop();

@@ -43,9 +43,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   useEffect(() => {
     const controls = animate(y, 0, {
       type: 'spring',
-      stiffness: 480,
-      damping: 25,
-      mass: 0.76,
+      stiffness: 560,
+      damping: 32,
+      mass: 0.72,
     });
     return () => controls.stop();
   }, [y]);
@@ -104,8 +104,8 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     } else {
       animate(y, 0, {
         type: 'spring',
-        stiffness: 500,
-        damping: 26,
+        stiffness: 560,
+        damping: 32,
         mass: 0.72,
         velocity: d.vy,
       });
