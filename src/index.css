@@ -1,0 +1,212 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --paper-bg: #FBF9F4;
+  --paper-surface: #FFFFFF;
+  --paper-sidebar: #F4F0E8;
+  --paper-border: #E6DFD2;
+  --paper-ink: #23211E;
+  --paper-muted: #787166;
+  --paper-accent: #B55239;
+  --paper-accent-soft: rgba(181, 82, 57, 0.14);
+}
+
+.dark {
+  --paper-bg: #161614;
+  --paper-surface: #1F1E1B;
+  --paper-sidebar: #1B1A17;
+  --paper-border: #2D2B26;
+  --paper-ink: #EBE6DC;
+  --paper-muted: #928B7E;
+  --paper-accent: #D4735A;
+  --paper-accent-soft: rgba(212, 115, 90, 0.2);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--paper-bg);
+  color: var(--paper-ink);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(120, 113, 102, 0.28);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 113, 102, 0.45);
+}
+
+/* Editorial full-page Markdown typography */
+.prose-zhiwu {
+  color: var(--paper-ink);
+  font-size: 16.5px;
+  line-height: 1.85;
+  word-break: break-word;
+}
+
+.prose-zhiwu h1 {
+  font-size: 1.85rem;
+  font-weight: 700;
+  line-height: 1.3;
+  margin: 0.4em 0 0.7em;
+  letter-spacing: -0.015em;
+}
+
+.prose-zhiwu h2 {
+  font-size: 1.42rem;
+  font-weight: 700;
+  line-height: 1.38;
+  margin: 1.5em 0 0.55em;
+  padding-bottom: 0.28em;
+  border-bottom: 1px solid var(--paper-border);
+}
+
+.prose-zhiwu h3 {
+  font-size: 1.18rem;
+  font-weight: 600;
+  line-height: 1.45;
+  margin: 1.25em 0 0.45em;
+}
+
+.prose-zhiwu h4 {
+  font-size: 1.02rem;
+  font-weight: 600;
+  margin: 1em 0 0.4em;
+}
+
+.prose-zhiwu p {
+  margin: 0.75em 0;
+}
+
+.prose-zhiwu a {
+  color: var(--paper-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.prose-zhiwu strong {
+  font-weight: 600;
+  color: var(--paper-ink);
+}
+
+.prose-zhiwu ul {
+  list-style-type: disc;
+  padding-left: 1.55em;
+  margin: 0.65em 0;
+}
+
+.prose-zhiwu ol {
+  list-style-type: decimal;
+  padding-left: 1.55em;
+  margin: 0.65em 0;
+}
+
+.prose-zhiwu li {
+  margin: 0.3em 0;
+}
+
+.prose-zhiwu li:has(> .zhiwu-task-checkbox) {
+  list-style-type: none;
+  margin-left: -1.4em;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55em;
+}
+
+.zhiwu-task-checkbox {
+  margin-top: 0.38em;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--paper-accent);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.prose-zhiwu blockquote {
+  border-left: 3px solid var(--paper-accent);
+  padding: 0.25em 0 0.25em 1em;
+  margin: 1em 0;
+  color: var(--paper-muted);
+  background: var(--paper-sidebar);
+  border-radius: 0 6px 6px 0;
+}
+
+.prose-zhiwu code {
+  font-family: "JetBrains Mono", "SF Mono", Menlo, monospace;
+  font-size: 0.88em;
+  background: var(--paper-sidebar);
+  padding: 0.14em 0.38em;
+  border-radius: 4px;
+  border: 1px solid var(--paper-border);
+}
+
+.prose-zhiwu pre {
+  background: var(--paper-sidebar);
+  border: 1px solid var(--paper-border);
+  border-radius: 8px;
+  padding: 0.95em 1.1em;
+  overflow-x: auto;
+  margin: 1em 0;
+  line-height: 1.6;
+}
+
+.prose-zhiwu pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: 0.86em;
+}
+
+.prose-zhiwu hr {
+  border: none;
+  border-top: 1px solid var(--paper-border);
+  margin: 1.75em 0;
+}
+
+.prose-zhiwu table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1em 0;
+  font-size: 0.94em;
+}
+
+.prose-zhiwu th,
+.prose-zhiwu td {
+  border: 1px solid var(--paper-border);
+  padding: 0.5em 0.75em;
+  text-align: left;
+}
+
+.prose-zhiwu th {
+  background: var(--paper-sidebar);
+  font-weight: 600;
+}
+
+.prose-zhiwu img {
+  max-width: 100%;
+  border-radius: 8px;
+  margin: 0.8em 0;
+}
