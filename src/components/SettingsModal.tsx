@@ -88,8 +88,10 @@ const RepoAccordionCard: React.FC<RepoCardEditorProps> = ({
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  const cleanedForDisplay = cleanRepoInput(repo);
+  const repoShortName = cleanedForDisplay.includes('/') ? cleanedForDisplay.split('/').pop() : '';
   const displayName =
-    (label.trim() || cleanRepoInput(repo).split('/').pop() || (isNew ? '新 GitHub 仓库' : '未命名仓库'));
+    label.trim() || repoShortName || (isNew ? '新 GitHub 仓库' : '未命名仓库');
 
   const handleTest = async () => {
     setFeedback(null);
@@ -395,8 +397,11 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
   const [addingNew, setAddingNew] = useState<boolean>(repos.length === 0);
 
   const visibleSkins = SKIN_OPTIONS.filter((s) => s.group === skinGroup);
-  const reusableToken =
-    repos.find((r) => r.id === activeRepoId)?.token || repos[0]?.token || '';
+  const lastRepo = repos.length > 0 ? repos[repos.length - 1] : null;
+  const lastOwnerPrefix =
+    lastRepo?.repo && lastRepo.repo.includes('/')
+      ? `${lastRepo.repo.split('/')[0]}/`
+      : '';
 
   return (
     <div className="space-y-5">
@@ -757,15 +762,15 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
             );
           })}
 
-          {/* 新增仓库卡片（默认复用已有 Token，填完仓库名即可保存） */}
+          {/* 新增仓库卡片（默认带入上一个仓库的用户名、分支、Token 和类型，只需补写仓库名） */}
           {addingNew ? (
             <RepoAccordionCard
-              key="new-repo-card"
+              key={`new-repo-card-${repos.length}`}
               initial={{
-                repo: '',
-                branch: 'main',
-                token: reusableToken,
-                repoMode: repos.length > 0 ? 'code' : 'notes',
+                repo: lastOwnerPrefix,
+                branch: lastRepo?.branch || 'main',
+                token: lastRepo?.token || '',
+                repoMode: lastRepo?.repoMode || 'notes',
               }}
               isNew
               isActive={false}
