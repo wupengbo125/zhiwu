@@ -817,23 +817,27 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
             </button>
           )}
 
-          {/* 清空当前仓库本地缓存 */}
-          <div className="rounded-[22px] bg-paper-surface border border-paper-border px-4 py-3 flex items-center justify-between shadow-[0_1px_4px_rgba(0,0,0,0.02)]">
+          {/* 覆盖本地 / 清空缓存 */}
+          <div className="rounded-[22px] bg-paper-surface border border-paper-border px-4 py-3 flex items-center justify-between gap-3 shadow-[0_1px_4px_rgba(0,0,0,0.02)]">
             <span className="text-xs text-paper-muted">
-              {repos.length > 0 ? '每个仓库独立缓存，切换不串数据' : '当前为本地离线存储'}
+              {repos.length > 0 ? '以云端为准重拉当前仓库' : '当前为本地离线存储'}
             </span>
             <button
               type="button"
               onClick={async () => {
-                if (window.confirm('清空当前仓库本地缓存后，如已连接 GitHub 会重新拉取。确定吗？')) {
+                const msg =
+                  repos.length > 0
+                    ? '确定用云端内容覆盖当前仓库的本地数据吗？未同步的本地改动会被清空。'
+                    : '确定清空本地缓存吗？';
+                if (window.confirm(msg)) {
                   await onClearCache();
                   onAfterAction?.();
                 }
               }}
-              className="inline-flex items-center gap-1 text-xs font-medium text-paper-muted hover:text-red-500 transition py-1 shrink-0"
+              className="inline-flex items-center gap-1 text-xs font-medium text-red-500 hover:text-red-600 transition py-1 shrink-0"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>清空缓存</span>
+              <span>{repos.length > 0 ? '覆盖本地' : '清空缓存'}</span>
             </button>
           </div>
         </div>
