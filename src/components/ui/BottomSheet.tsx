@@ -1,7 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { animate, motion, useMotionValue, useTransform } from 'framer-motion';
-import { X } from 'lucide-react';
 
 interface BottomSheetProps {
   title?: string;
@@ -141,17 +140,8 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             style={{ backgroundColor: 'rgba(120, 120, 128, 0.42)' }}
           />
 
-          <button
-            type="button"
-            onClick={() => dismiss()}
-            className="absolute top-3.5 right-4 w-9 h-9 rounded-full zhiwu-pill-float flex items-center justify-center text-paper-ink hover:bg-paper-sub active:scale-95 transition"
-            aria-label="关闭弹窗"
-          >
-            <X className="w-[17px] h-[17px]" strokeWidth={2} />
-          </button>
-
           {title && (
-            <div className="pr-10 pt-1.5 pb-1">
+            <div className="pt-1.5 pb-1">
               <h2
                 className={`${
                   fullHeight ? 'text-[23px]' : 'text-[17px]'
