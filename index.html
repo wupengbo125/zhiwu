@@ -8,14 +8,47 @@
     />
     <title>纸坞 · Zhiwu</title>
     <meta name="description" content="纸坞 — 回归整页写作，基于 GitHub 增量同步的本地优先离线笔记本" />
-    <meta name="theme-color" content="#FFFFFF" />
+    <meta name="theme-color" content="#0E0F12" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="纸坞" />
-    <link rel="manifest" href="/manifest.webmanifest?v=4" />
+    <link rel="manifest" href="/manifest.webmanifest?v=5" />
     <link rel="icon" type="image/png" href="/favicon.png?v=4" />
     <link rel="shortcut icon" href="/favicon.ico?v=4" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=4" />
+    <script>
+      (function () {
+        try {
+          var r = document.documentElement;
+          var m = localStorage.getItem('zhiwu_theme_mode_v2') || 'system';
+          var sk = localStorage.getItem('zhiwu_skin_v2') || 'cinnabar';
+          var sys = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var dark = m === 'dark' || (m !== 'light' && sys);
+          var mode = dark ? 'dark' : 'light';
+          var map = {
+            cinnabar: ['#FFFFFF', '#0E0F12'],
+            mist: ['#F8FAFC', '#0E0F12'],
+            cyber: ['#F6FAFA', '#090D12'],
+            moss: ['#F6F8F6', '#0A0E0C'],
+            mauve: ['#F8F6F8', '#0D0B0E'],
+            sakura: ['#FBF6F8', '#110D13'],
+            celestial: ['#F4F8FC', '#0A1017'],
+            aurora: ['#F5F7FC', '#0B0F17'],
+            amethyst: ['#F7F5FA', '#0F0D15'],
+          };
+          var pair = map[sk] || map.cinnabar;
+          var bg = dark ? pair[1] : pair[0];
+          r.setAttribute('data-mode', mode);
+          r.setAttribute('data-skin', sk);
+          if (dark) r.classList.add('dark');
+          else r.classList.remove('dark');
+          r.style.backgroundColor = bg;
+          var ms = document.querySelectorAll('meta[name="theme-color"]');
+          for (var i = 0; i < ms.length; i++) ms[i].setAttribute('content', bg);
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="font-sans antialiased selection:bg-paper-accentSoft">
     <div id="root"></div>

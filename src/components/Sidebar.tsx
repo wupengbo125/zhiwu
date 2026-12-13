@@ -709,7 +709,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Scrollable Directory / Note List (No redundant '+ 新建目录' button — managed via folder '···') */}
       <div
-        className="flex-1 overflow-y-auto px-3 pb-3 space-y-0.5"
+        className="flex-1 overflow-y-auto overscroll-y-contain px-3 pb-3 space-y-0.5"
         onScroll={() => {
           if (openSwipeId) setOpenSwipeId(null);
         }}
