@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ExternalLink,
@@ -131,17 +131,14 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Top Segmented Tabs */}
-      <div
-       
-        className="grid grid-cols-2 gap-1 bg-paper-sub p-1 rounded-xl border border-paper-border"
-      >
+      {/* Top Rounded Pill Switcher */}
+      <div className="grid grid-cols-2 gap-1 bg-paper-sub p-1 rounded-full">
         <button
           type="button"
           onClick={() => setSection('appearance')}
-          className={`min-h-[38px] py-1.5 rounded-lg text-xs transition-colors ${
+          className={`min-h-[38px] py-1.5 rounded-full text-[13px] transition-all ${
             section === 'appearance'
-              ? 'bg-paper-surface text-paper-ink font-bold shadow-sm'
+              ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
               : 'text-paper-muted hover:text-paper-ink font-medium'
           }`}
         >
@@ -150,9 +147,9 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
         <button
           type="button"
           onClick={() => setSection('sync')}
-          className={`min-h-[38px] py-1.5 rounded-lg text-xs transition-colors ${
+          className={`min-h-[38px] py-1.5 rounded-full text-[13px] transition-all ${
             section === 'sync'
-              ? 'bg-paper-surface text-paper-ink font-bold shadow-sm'
+              ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
               : 'text-paper-muted hover:text-paper-ink font-medium'
           }`}
         >
@@ -162,210 +159,212 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
 
       {section === 'appearance' ? (
         <div className="space-y-5">
-          {/* Appearance Mode */}
-          <div>
-            <span className="text-xs font-semibold text-paper-muted block mb-2">外观模式</span>
-            <div
-             
-              className="grid grid-cols-3 gap-1.5 bg-paper-sub p-1 rounded-xl border border-paper-border"
-            >
-              {MODE_OPTIONS.map((opt) => {
-                const active = themeMode === opt.key;
-                return (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    onClick={() => onChangeThemeMode(opt.key)}
-                    className={`min-h-[38px] py-1.5 rounded-lg text-xs transition-colors ${
-                      active
-                        ? 'bg-paper-accent text-paper-btnInk font-bold'
-                        : 'text-paper-muted hover:text-paper-ink font-medium'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
+          {/* Group 1: Appearance Mode & Skins */}
+          <div className="space-y-2">
+            <span className="text-[12.5px] font-medium text-paper-muted px-2 block">外观</span>
+            <div className="rounded-[24px] bg-paper-surface border border-paper-border p-4 space-y-4 shadow-[0_1px_4px_rgba(0,0,0,0.02)]">
+              <div className="grid grid-cols-3 gap-1 bg-paper-sub p-1 rounded-full">
+                {MODE_OPTIONS.map((opt) => {
+                  const active = themeMode === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => onChangeThemeMode(opt.key)}
+                      className={`min-h-[36px] py-1.5 rounded-full text-xs transition-all ${
+                        active
+                          ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
+                          : 'text-paper-muted hover:text-paper-ink font-medium'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-2.5">
+                  <span className="text-xs font-medium text-paper-muted">主题皮肤</span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setSkinGroup('classic')}
+                      className={`px-3 py-1 rounded-full text-[11px] font-semibold transition ${
+                        skinGroup === 'classic'
+                          ? 'bg-paper-accent text-paper-btnInk'
+                          : 'bg-paper-sub text-paper-muted hover:text-paper-ink'
+                      }`}
+                    >
+                      经典极简
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSkinGroup('atmosphere')}
+                      className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-semibold transition ${
+                        skinGroup === 'atmosphere'
+                          ? 'bg-paper-accent text-paper-btnInk'
+                          : 'bg-paper-sub text-paper-muted hover:text-paper-ink'
+                      }`}
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      <span>氛围皮肤</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div data-spirit-perch="card" className="grid grid-cols-2 gap-2">
+                  {visibleSkins.map((opt) => {
+                    const active = skin === opt.key;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => onChangeSkin(opt.key)}
+                        className={`p-3 rounded-[18px] border text-left transition-all ${
+                          active
+                            ? 'border-paper-accent bg-paper-accentSoft'
+                            : 'border-paper-border bg-paper-sub hover:bg-paper-sub'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 mb-0.5">
+                          <span
+                            className="w-3.5 h-3.5 rounded-full shrink-0 border border-paper-borderStrong"
+                            style={{ background: opt.swatchGradient || opt.swatch }}
+                          />
+                          <span className="text-xs font-semibold truncate text-paper-ink">
+                            {opt.label}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-paper-muted pl-[22px]">
+                          {active ? '当前使用' : opt.desc}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </div>
 
-          {/* Theme Skins */}
-          <div>
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <span className="text-xs font-semibold text-paper-muted">主题皮肤</span>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setSkinGroup('classic')}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
-                    skinGroup === 'classic'
-                      ? 'border-paper-accent bg-paper-accentSoft text-paper-ink'
-                      : 'border-paper-border bg-paper-sub text-paper-muted hover:text-paper-ink'
-                  }`}
-                >
-                  经典莫兰迪
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSkinGroup('atmosphere')}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
-                    skinGroup === 'atmosphere'
-                      ? 'border-paper-accent bg-paper-accentSoft text-paper-ink'
-                      : 'border-paper-border bg-paper-sub text-paper-muted hover:text-paper-ink'
-                  }`}
-                >
-                  <Sparkles className="w-3 h-3" />
-                  <span>氛围皮肤</span>
-                </button>
-              </div>
-            </div>
-
-            <div data-spirit-perch="card" className="grid grid-cols-2 gap-2">
-              {visibleSkins.map((opt) => {
-                const active = skin === opt.key;
-                return (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    onClick={() => onChangeSkin(opt.key)}
-                    className={`p-2.5 rounded-xl border text-left transition-all ${
-                      active
-                        ? 'border-paper-accent bg-paper-accentSoft'
-                        : 'border-paper-border bg-paper-sub/70 hover:border-paper-borderStrong'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 mb-0.5">
-                      <span
-                        className="w-3.5 h-3.5 rounded-full shrink-0 border border-paper-borderStrong"
-                        style={{ background: opt.swatchGradient || opt.swatch }}
-                      />
-                      <span className="text-xs font-bold truncate text-paper-ink">
+          {/* Group 2: Spirit Companion */}
+          <div className="space-y-2">
+            <span className="text-[12.5px] font-medium text-paper-muted px-2 block">灵宠</span>
+            <div
+              data-spirit-perch="card"
+              className="rounded-[24px] bg-paper-surface border border-paper-border p-3.5 shadow-[0_1px_4px_rgba(0,0,0,0.02)]"
+            >
+              <div className="grid grid-cols-4 gap-2">
+                {SPIRIT_OPTIONS.map((opt) => {
+                  const active = spirit === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => onChangeSpirit(opt.key)}
+                      className={`flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-[18px] border transition-all ${
+                        active
+                          ? 'border-paper-accent bg-paper-accentSoft'
+                          : 'border-transparent bg-paper-sub hover:bg-paper-sub'
+                      }`}
+                    >
+                      <SpiritSprite spirit={opt.key} row={1} col={0} size={36} />
+                      <span className="text-[11px] leading-tight text-paper-ink truncate w-full text-center font-medium">
                         {opt.label}
                       </span>
-                    </div>
-                    <div className="text-[11px] text-paper-muted pl-[22px]">
-                      {active ? '当前使用' : opt.desc}
-                    </div>
-                  </button>
-                );
-              })}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
-          {/* Spirit Companion Picker */}
-          <div className="pt-3 border-t border-paper-border space-y-2.5">
-            <span className="text-xs font-semibold text-paper-muted block">灵宠</span>
-
-            <div data-spirit-perch="card" className="grid grid-cols-4 gap-1.5">
-              {SPIRIT_OPTIONS.map((opt) => {
-                const active = spirit === opt.key;
-                return (
+          {/* Group 3: Typography */}
+          <div className="space-y-2">
+            <span className="text-[12.5px] font-medium text-paper-muted px-2 block">读写排版</span>
+            <div className="rounded-[24px] bg-paper-surface border border-paper-border p-4 space-y-2.5 shadow-[0_1px_4px_rgba(0,0,0,0.02)]">
+              <div className="grid grid-cols-2 gap-2">
+                <div className="bg-paper-sub p-1 rounded-full grid grid-cols-2 gap-1">
+                  {(['sans', 'serif'] as const).map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => onChangeTypography({ ...typography, fontFamily: f })}
+                      className={`py-1.5 rounded-full text-xs transition ${
+                        typography.fontFamily === f
+                          ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
+                          : 'text-paper-muted'
+                      }`}
+                    >
+                      {f === 'sans' ? '无衬线' : '书卷衬线'}
+                    </button>
+                  ))}
+                </div>
+                <div className="bg-paper-sub p-1 rounded-full grid grid-cols-2 gap-1">
+                  {(['comfort', 'wide'] as const).map((w) => (
+                    <button
+                      key={w}
+                      type="button"
+                      onClick={() => onChangeTypography({ ...typography, contentWidth: w })}
+                      className={`py-1.5 rounded-full text-xs transition ${
+                        typography.contentWidth === w
+                          ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
+                          : 'text-paper-muted'
+                      }`}
+                    >
+                      {w === 'comfort' ? '舒适栏宽' : '宽屏铺满'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="bg-paper-sub p-1 rounded-full grid grid-cols-3 gap-1">
+                {(
+                  [
+                    ['sm', '紧凑字号'],
+                    ['md', '标准字号'],
+                    ['lg', '大号护眼'],
+                  ] as const
+                ).map(([key, label]) => (
                   <button
-                    key={opt.key}
+                    key={key}
                     type="button"
-                    onClick={() => {
-                      onChangeSpirit(opt.key);
-                    }}
-                    className={`flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl border transition-all ${
-                      active
-                        ? 'border-paper-accent bg-paper-accentSoft'
-                        : 'border-paper-border bg-paper-sub/60 hover:border-paper-borderStrong'
-                    }`}
-                  >
-                    <SpiritSprite spirit={opt.key} row={1} col={0} size={36} />
-                    <span className="text-[10.5px] leading-tight text-paper-ink truncate w-full text-center">
-                      {opt.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Typography Controls */}
-          <div className="space-y-2.5 pt-3 border-t border-paper-border">
-            <span className="text-xs font-semibold text-paper-muted block">读写排版</span>
-            <div className="grid grid-cols-2 gap-2">
-              <div className="bg-paper-sub p-1 rounded-xl border border-paper-border grid grid-cols-2 gap-1">
-                {(['sans', 'serif'] as const).map((f) => (
-                  <button
-                    key={f}
-                    type="button"
-                    onClick={() => onChangeTypography({ ...typography, fontFamily: f })}
-                    className={`py-1.5 rounded-lg text-xs transition ${
-                      typography.fontFamily === f
+                    onClick={() => onChangeTypography({ ...typography, fontSize: key })}
+                    className={`py-1.5 rounded-full text-xs transition ${
+                      typography.fontSize === key
                         ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
                         : 'text-paper-muted'
                     }`}
                   >
-                    {f === 'sans' ? '无衬线' : '书卷衬线'}
+                    {label}
                   </button>
                 ))}
               </div>
-              <div className="bg-paper-sub p-1 rounded-xl border border-paper-border grid grid-cols-2 gap-1">
-                {(['comfort', 'wide'] as const).map((w) => (
-                  <button
-                    key={w}
-                    type="button"
-                    onClick={() => onChangeTypography({ ...typography, contentWidth: w })}
-                    className={`py-1.5 rounded-lg text-xs transition ${
-                      typography.contentWidth === w
-                        ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
-                        : 'text-paper-muted'
-                    }`}
-                  >
-                    {w === 'comfort' ? '舒适栏宽' : '宽屏铺满'}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="bg-paper-sub p-1 rounded-xl border border-paper-border grid grid-cols-3 gap-1">
-              {(
-                [
-                  ['sm', '紧凑字号'],
-                  ['md', '标准字号'],
-                  ['lg', '大号护眼'],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => onChangeTypography({ ...typography, fontSize: key })}
-                  className={`py-1.5 rounded-lg text-xs transition ${
-                    typography.fontSize === key
-                      ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
-                      : 'text-paper-muted'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
             </div>
           </div>
 
-          {/* PWA Install Box */}
-          <div className="pt-3 border-t border-paper-border">
+          {/* Group 4: PWA Install */}
+          <div className="space-y-2 pb-2">
+            <span className="text-[12.5px] font-medium text-paper-muted px-2 block">应用</span>
             <div
-             
               data-spirit-perch="card"
-              className="rounded-xl bg-paper-sub/70 border border-paper-border p-3 flex items-center justify-between gap-3"
+              className="rounded-[24px] bg-paper-surface border border-paper-border p-4 flex items-center justify-between gap-3 shadow-[0_1px_4px_rgba(0,0,0,0.02)]"
             >
               <div className="min-w-0">
-                <div className="text-xs font-semibold flex items-center gap-1.5">
-                  <Laptop className="w-3.5 h-3.5 text-paper-accent" />
+                <div className="text-[13.5px] font-semibold flex items-center gap-2">
+                  <Laptop className="w-4 h-4 text-paper-ink" />
                   <span>安装到桌面 / 主屏幕</span>
                 </div>
-                <div className="text-[11px] text-paper-muted mt-0.5 leading-relaxed">
+                <div className="text-[11.5px] text-paper-muted mt-1 leading-relaxed">
                   {canInstallPwa
                     ? '点击右侧按钮即可作为独立应用打开'
-                    : '电脑点浏览器地址栏右侧安装图标；iPhone 点 Safari 分享 → 添加到主屏幕'}
+                    : '电脑点地址栏右侧安装图标；iPhone 点 Safari 分享 → 添加到主屏幕'}
                 </div>
               </div>
               {canInstallPwa && (
                 <button
                   type="button"
                   onClick={onInstallPwa}
-                  className="btn-primary px-3 py-1.5 text-xs font-semibold shrink-0"
+                  className="btn-primary px-3.5 py-2 text-xs font-semibold shrink-0"
                 >
                   立即安装
                 </button>
@@ -374,91 +373,95 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
           </div>
         </div>
       ) : (
-        <form onSubmit={handleSave} className="space-y-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-paper-muted">GitHub 笔记仓库</span>
-            <a
-              href="https://github.com/settings/personal-access-tokens/new"
-              target="_blank"
-              rel="noreferrer"
-              className="text-xs text-paper-accent inline-flex items-center gap-1 hover:underline"
-            >
-              去生成 Token
-              <ExternalLink className="w-3 h-3" />
-            </a>
-          </div>
-
-          <div>
-            <label className="block text-xs text-paper-muted mb-1">仓库名（用户名/仓库名）</label>
-            <input
-              type="text"
-              value={repo}
-              onChange={(e) => setRepo(e.target.value)}
-              placeholder="例如：wupengbo125/zhiwu-notes"
-              className="w-full px-3 py-2 text-sm rounded-xl bg-paper-bg border border-paper-borderStrong focus:outline-none focus:border-paper-accent"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs text-paper-muted mb-1">分支</label>
-            <input
-              type="text"
-              value={branch}
-              onChange={(e) => setBranch(e.target.value)}
-              placeholder="main"
-              className="w-full px-3 py-2 text-sm rounded-xl bg-paper-bg border border-paper-borderStrong focus:outline-none focus:border-paper-accent"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs text-paper-muted mb-1">
-              GitHub Token（仅保存在当前设备本地）
-            </label>
-            <input
-              type="password"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              placeholder="github_pat_... 或 ghp_..."
-              className="w-full px-3 py-2 text-sm rounded-xl bg-paper-bg border border-paper-borderStrong focus:outline-none focus:border-paper-accent font-mono"
-            />
-            <p className="text-[11px] text-paper-muted mt-1 leading-relaxed">
-              推荐 Fine-grained Token，仅勾选该笔记仓库的 <b>Contents: Read and write</b>。
-            </p>
-          </div>
-
-          {feedback && (
-            <div
-              className={`text-xs px-3 py-2 rounded-xl flex items-center gap-2 ${
-                feedback.type === 'ok'
-                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                  : 'bg-red-500/15 text-red-700 dark:text-red-300'
-              }`}
-            >
-              {feedback.type === 'ok' && <CheckCircle2 className="w-4 h-4 shrink-0" />}
-              <span>{feedback.text}</span>
+        <form onSubmit={handleSave} className="space-y-5 pb-2">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between px-2">
+              <span className="text-[12.5px] font-medium text-paper-muted">GitHub 笔记仓库</span>
+              <a
+                href="https://github.com/settings/personal-access-tokens/new"
+                target="_blank"
+                rel="noreferrer"
+                className="text-xs text-paper-ink font-medium inline-flex items-center gap-1 hover:underline"
+              >
+                去生成 Token
+                <ExternalLink className="w-3 h-3" />
+              </a>
             </div>
-          )}
 
-          <div className="flex items-center gap-2 pt-1" data-spirit-perch="btn">
-            <button
-              type="button"
-              onClick={handleTest}
-              disabled={testing || saving}
-              className="px-3.5 py-2 rounded-xl border border-paper-borderStrong text-xs font-semibold hover:bg-paper-sub disabled:opacity-50"
-            >
-              {testing ? '测试中...' : '测试连接'}
-            </button>
-            <button
-              type="submit"
-              disabled={saving || testing}
-              className="btn-primary flex-1 flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold disabled:opacity-50"
-            >
-              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>保存并同步</span>
-            </button>
+            <div className="rounded-[24px] bg-paper-surface border border-paper-border p-4 space-y-3.5 shadow-[0_1px_4px_rgba(0,0,0,0.02)]">
+              <div>
+                <label className="block text-xs text-paper-muted mb-1.5">仓库名（用户名/仓库名）</label>
+                <input
+                  type="text"
+                  value={repo}
+                  onChange={(e) => setRepo(e.target.value)}
+                  placeholder="例如：wupengbo125/zhiwu-notes"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-2xl bg-paper-sub border border-transparent focus:bg-paper-surface focus:outline-none focus:border-paper-borderStrong"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs text-paper-muted mb-1.5">分支</label>
+                <input
+                  type="text"
+                  value={branch}
+                  onChange={(e) => setBranch(e.target.value)}
+                  placeholder="main"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-2xl bg-paper-sub border border-transparent focus:bg-paper-surface focus:outline-none focus:border-paper-borderStrong"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs text-paper-muted mb-1.5">
+                  GitHub Token（仅保存在当前设备本地）
+                </label>
+                <input
+                  type="password"
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                  placeholder="github_pat_... 或 ghp_..."
+                  className="w-full px-3.5 py-2.5 text-sm rounded-2xl bg-paper-sub border border-transparent focus:bg-paper-surface focus:outline-none focus:border-paper-borderStrong font-mono"
+                />
+                <p className="text-[11px] text-paper-muted mt-1.5 leading-relaxed">
+                  推荐 Fine-grained Token，仅勾选该笔记仓库的 <b>Contents: Read and write</b>。
+                </p>
+              </div>
+
+              {feedback && (
+                <div
+                  className={`text-xs px-3.5 py-2.5 rounded-2xl flex items-center gap-2 ${
+                    feedback.type === 'ok'
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-red-500/15 text-red-700 dark:text-red-300'
+                  }`}
+                >
+                  {feedback.type === 'ok' && <CheckCircle2 className="w-4 h-4 shrink-0" />}
+                  <span>{feedback.text}</span>
+                </div>
+              )}
+
+              <div className="flex items-center gap-2 pt-1" data-spirit-perch="btn">
+                <button
+                  type="button"
+                  onClick={handleTest}
+                  disabled={testing || saving}
+                  className="px-4 py-2.5 rounded-full bg-paper-sub text-paper-ink text-xs font-semibold hover:bg-paper-sub disabled:opacity-50"
+                >
+                  {testing ? '测试中...' : '测试连接'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving || testing}
+                  className="btn-primary flex-1 flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold disabled:opacity-50"
+                >
+                  {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>保存并同步</span>
+                </button>
+              </div>
+            </div>
           </div>
 
-          <div className="pt-3 border-t border-paper-border flex items-center justify-between">
+          <div className="rounded-[24px] bg-paper-surface border border-paper-border px-4 py-3 flex items-center justify-between shadow-[0_1px_4px_rgba(0,0,0,0.02)]">
             {config ? (
               <button
                 type="button"
@@ -466,12 +469,12 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
                   onDisconnect();
                   onAfterAction?.();
                 }}
-                className="text-xs text-paper-muted hover:text-red-500 transition"
+                className="text-xs font-medium text-paper-muted hover:text-red-500 transition py-1"
               >
                 断开 GitHub 连接
               </button>
             ) : (
-              <span />
+              <span className="text-xs text-paper-muted">本地离线存储中</span>
             )}
             <button
               type="button"
@@ -481,7 +484,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
                   onAfterAction?.();
                 }
               }}
-              className="inline-flex items-center gap-1 text-xs text-paper-muted hover:text-red-500 transition"
+              className="inline-flex items-center gap-1 text-xs font-medium text-paper-muted hover:text-red-500 transition py-1"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>清空本地缓存</span>
@@ -497,31 +500,116 @@ interface SettingsModalProps extends Omit<SettingsContentProps, 'onAfterAction'>
   onClose: () => void;
 }
 
-export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, ...props }) => (
-  <div
-    className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4"
-    onClick={onClose}
-  >
+export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, ...props }) => {
+  const [entered, setEntered] = useState(false);
+  const [dragY, setDragY] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const startYRef = useRef<number | null>(null);
+  const startTimeRef = useRef<number>(0);
+
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => setEntered(true));
+    return () => window.cancelAnimationFrame(raf);
+  }, []);
+
+  const dismissWithSlide = () => {
+    setIsDragging(false);
+    setEntered(false);
+    window.setTimeout(onClose, 220);
+  };
+
+  const handleTouchStart = (e: React.TouchEvent, fromHandle: boolean) => {
+    const scrollTop = scrollRef.current?.scrollTop ?? 0;
+    if (!fromHandle && scrollTop > 2) return;
+    startYRef.current = e.touches[0].clientY;
+    startTimeRef.current = Date.now();
+    setIsDragging(true);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (startYRef.current === null) return;
+    const dy = e.touches[0].clientY - startYRef.current;
+    if (dy > 0) {
+      setDragY(dy);
+    } else {
+      setDragY(0);
+    }
+  };
+
+  const handleTouchEnd = () => {
+    if (startYRef.current === null) return;
+    const elapsed = Math.max(1, Date.now() - startTimeRef.current);
+    const velocity = dragY / elapsed;
+    const shouldClose = dragY > 90 || (dragY > 40 && velocity > 0.45);
+    startYRef.current = null;
+    setIsDragging(false);
+    if (shouldClose) {
+      dismissWithSlide();
+    } else {
+      setDragY(0);
+    }
+  };
+
+  const backdropOpacity = entered ? Math.max(0.04, 0.32 * (1 - dragY / 360)) : 0;
+
+  return (
     <div
-      data-spirit-modal="true"
-      data-spirit-perch="card"
-      className="w-full max-w-md max-h-[88dvh] flex flex-col rounded-2xl panel-card overflow-hidden"
-      onClick={(e) => e.stopPropagation()}
+      className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-4"
+      style={{
+        backgroundColor: `rgba(0, 0, 0, ${backdropOpacity})`,
+        transition: isDragging ? 'none' : 'background-color 0.22s ease',
+      }}
+      onClick={dismissWithSlide}
     >
-      <div className="flex items-center justify-between px-5 py-3.5 border-b border-paper-border shrink-0">
-        <h2 className="text-[15px] font-bold">设置</h2>
-        <button
-          type="button"
-          onClick={onClose}
-          className="p-1.5 rounded-lg text-paper-muted hover:text-paper-ink hover:bg-paper-sub"
-          aria-label="关闭设置"
+      <div
+        data-spirit-modal="true"
+        data-spirit-perch="card"
+        className="w-full md:max-w-[440px] h-[calc(100dvh-max(env(safe-area-inset-top,0px),20px)-14px)] md:h-auto md:max-h-[86dvh] flex flex-col rounded-t-[28px] md:rounded-[28px] zhiwu-sheet overflow-hidden"
+        style={{
+          transform: entered ? `translateY(${dragY}px)` : 'translateY(100%)',
+          transition: isDragging ? 'none' : 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)',
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* iOS Top Grabber + Floating Circular X Close Button */}
+        <div
+          className="relative shrink-0 pt-2.5 pb-2 px-5 select-none touch-none cursor-grab active:cursor-grabbing"
+          onTouchStart={(e) => handleTouchStart(e, true)}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
         >
-          <X className="w-4 h-4" />
-        </button>
-      </div>
-      <div className="flex-1 overflow-y-auto p-5">
-        <SettingsContent {...props} onAfterAction={onClose} />
+          <div
+            className="mx-auto w-11 h-[5px] rounded-full mb-2"
+            style={{ backgroundColor: 'rgba(120, 120, 128, 0.38)' }}
+          />
+
+          <button
+            type="button"
+            onClick={dismissWithSlide}
+            className="absolute top-3.5 right-4 w-10 h-10 rounded-full zhiwu-pill-float flex items-center justify-center text-paper-ink hover:bg-paper-sub active:scale-95 transition"
+            aria-label="关闭设置"
+          >
+            <X className="w-[18px] h-[18px]" strokeWidth={2} />
+          </button>
+
+          <h2 className="text-[26px] font-semibold tracking-tight text-paper-ink pt-4 pb-1">
+            设置
+          </h2>
+        </div>
+
+        {/* Scrollable Grouped Settings Content (also supports pull-down when scrolled to top) */}
+        <div
+          ref={scrollRef}
+          className="flex-1 overflow-y-auto overscroll-y-contain px-4 pb-6"
+          style={{ paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))' }}
+          onTouchStart={(e) => handleTouchStart(e, false)}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+        >
+          <SettingsContent {...props} onAfterAction={onClose} />
+        </div>
       </div>
     </div>
-  </div>
-);
+  );
+};

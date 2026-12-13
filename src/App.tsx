@@ -38,7 +38,7 @@ const PINNED_KEY = 'zhiwu_pinned_paths_v1';
 const LAST_OPEN_KEY = 'zhiwu_last_open_path_v1';
 const SPIRIT_KEY = 'zhiwu_spirit_v1';
 const FOLDERS_KEY = 'zhiwu_folders_v1';
-const DEFAULT_FOLDER = 'raw';
+const DEFAULT_FOLDER = 'one';
 
 const WELCOME_NOTE: NoteRecord = {
   path: `${DEFAULT_FOLDER}/欢迎来到纸坞.md`,
@@ -48,7 +48,7 @@ const WELCOME_NOTE: NoteRecord = {
 
 ## 使用方式
 - [ ] 右滑屏幕或点左上角图标，拉出左侧目录；点右下角齿轮连接 GitHub 同步
-- [ ] 点右上角「+」会在当前笔记所在目录新建；未指定目录默认归入 \`raw\`
+- [ ] 点右上角「+」会在当前笔记所在目录新建；未指定目录默认归入 \`one\`
 - [ ] 目录右侧直接点「+」，可一键在该目录下新建笔记
 - [ ] 编辑时支持直接粘贴截图，自动存到仓库 \`assets/\` 目录
 `,
@@ -94,7 +94,9 @@ function loadCustomFolders(): string[] {
     const raw = localStorage.getItem(FOLDERS_KEY);
     if (!raw) return [DEFAULT_FOLDER];
     const parsed = JSON.parse(raw);
-    const list = Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+    const list = Array.isArray(parsed)
+      ? parsed.filter((x) => typeof x === 'string' && x !== 'raw')
+      : [];
     return list.includes(DEFAULT_FOLDER) ? list : [DEFAULT_FOLDER, ...list];
   } catch {
     return [DEFAULT_FOLDER];
@@ -133,8 +135,57 @@ export default function App() {
   const [activeFolder, setActiveFolder] = useState<string | null>(DEFAULT_FOLDER);
   const [mode, setMode] = useState<EditorMode>('read');
 
-  // Mobile left slide-out drawer (no bottom Dock, Settings opens SettingsModal with X close button)
+  // Layer 2: Full-screen mobile directory overlay (slides in from left, swipe left to dismiss back to Layer 1)
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [drawerDragX, setDrawerDragX] = useState(0);
+  const [drawerDragging, setDrawerDragging] = useState(false);
+  const drawerTouchRef = useRef<{ x: number; y: number; time: number; locked: 'h' | 'v' | null } | null>(null);
+
+  const handleDrawerTouchStart = (e: React.TouchEvent) => {
+    if (settingsOpen) return;
+    const t = e.touches[0];
+    drawerTouchRef.current = { x: t.clientX, y: t.clientY, time: Date.now(), locked: null };
+  };
+
+  const handleDrawerTouchMove = (e: React.TouchEvent) => {
+    const start = drawerTouchRef.current;
+    if (!start || settingsOpen) return;
+    const t = e.touches[0];
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+
+    if (!start.locked) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      start.locked = Math.abs(dx) > Math.abs(dy) * 1.15 && dx < 0 ? 'h' : 'v';
+    }
+    if (start.locked === 'h') {
+      setDrawerDragging(true);
+      setDrawerDragX(Math.min(0, dx));
+    }
+  };
+
+  const handleDrawerTouchEnd = () => {
+    const start = drawerTouchRef.current;
+    drawerTouchRef.current = null;
+    if (!start || start.locked !== 'h') {
+      setDrawerDragging(false);
+      setDrawerDragX(0);
+      return;
+    }
+    const elapsed = Math.max(1, Date.now() - start.time);
+    const velocity = Math.abs(drawerDragX) / elapsed;
+    const shouldClose = drawerDragX < -80 || (drawerDragX < -36 && velocity > 0.42);
+    setDrawerDragging(false);
+    if (shouldClose) {
+      setDrawerDragX(-window.innerWidth);
+      window.setTimeout(() => {
+        setMobileDrawerOpen(false);
+        setDrawerDragX(0);
+      }, 200);
+    } else {
+      setDrawerDragX(0);
+    }
+  };
 
   const [config, setConfig] = useState<GitHubConfig | null>(() => loadConfig());
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => loadThemeMode());
@@ -459,7 +510,7 @@ export default function App() {
   };
 
   // Every new note ALWAYS goes into a directory:
-  // explicit folder (from folder row +) -> current note's folder -> activeFolder -> default `raw`
+  // explicit folder (from folder row +) -> current note's folder -> activeFolder -> default `one`
   const handleCreateNote = async (explicitFolder?: string) => {
     if (activePath) {
       await finalizeAutoTitleIfNeeded(activePath);
@@ -680,13 +731,28 @@ export default function App() {
           ==================================================================== */}
       {mobileDrawerOpen && (
         <div
-          className="fixed inset-0 z-50 md:hidden flex"
-          onClick={() => setMobileDrawerOpen(false)}
+          className={`fixed inset-0 z-40 md:hidden overflow-hidden ${settingsOpen ? "bg-black" : "bg-transparent"}`}
+          onTouchStart={handleDrawerTouchStart}
+          onTouchMove={handleDrawerTouchMove}
+          onTouchEnd={handleDrawerTouchEnd}
         >
-          <div className="fixed inset-0 bg-black/40 transition-opacity" />
           <div
-            className="relative z-10 w-[82vw] max-w-[320px] h-full shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
+            className={`w-full h-full bg-paper-sidebar will-change-transform ${
+              drawerDragX === 0 && !drawerDragging && !settingsOpen ? 'zhiwu-layer-drawer-enter' : ''
+            } ${
+              settingsOpen
+                ? 'scale-[0.955] rounded-t-[20px] overflow-hidden opacity-90'
+                : 'scale-100 rounded-none opacity-100'
+            }`}
+            style={{
+              transform: drawerDragX !== 0
+                ? `translateX(${drawerDragX}px)`
+                : undefined,
+              transition: drawerDragging
+                ? 'none'
+                : 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.24s ease, opacity 0.24s ease',
+              boxShadow: drawerDragX < 0 ? '14px 0 36px rgba(0, 0, 0, 0.18)' : undefined,
+            }}
           >
             <Sidebar
               notes={notes}
@@ -709,7 +775,7 @@ export default function App() {
               }}
               onSync={() => runSync(undefined, false)}
               onOpenSettings={() => {
-                setMobileDrawerOpen(false);
+                // Keep Layer 2 (Directory) open underneath Layer 3 (Settings Sheet)!
                 setSettingsOpen(true);
               }}
               onCloseMobile={() => setMobileDrawerOpen(false)}

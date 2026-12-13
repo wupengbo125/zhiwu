@@ -32,12 +32,12 @@ export const MODE_OPTIONS: { key: ThemeMode; label: string }[] = [
 export const SKIN_OPTIONS: SkinOption[] = [
   {
     key: 'cinnabar',
-    label: '朱砂暖纸',
-    desc: '经典纸感',
+    label: '净白极简',
+    desc: '通透素净',
     group: 'classic',
-    swatch: '#B55239',
-    themeColorLight: '#FBF9F4',
-    themeColorDark: '#0B0C0F',
+    swatch: '#1F242D',
+    themeColorLight: '#FFFFFF',
+    themeColorDark: '#0E0F12',
   },
   {
     key: 'mist',
@@ -45,8 +45,8 @@ export const SKIN_OPTIONS: SkinOption[] = [
     desc: '沉静莫兰迪',
     group: 'classic',
     swatch: '#5B7A96',
-    themeColorLight: '#F6F7F9',
-    themeColorDark: '#0B0C0F',
+    themeColorLight: '#F8FAFC',
+    themeColorDark: '#0E0F12',
   },
   {
     key: 'cyber',
@@ -54,7 +54,7 @@ export const SKIN_OPTIONS: SkinOption[] = [
     desc: '清冽石青',
     group: 'classic',
     swatch: '#4FACB8',
-    themeColorLight: '#F5F8F8',
+    themeColorLight: '#F6FAFA',
     themeColorDark: '#090D12',
   },
   {
@@ -63,7 +63,7 @@ export const SKIN_OPTIONS: SkinOption[] = [
     desc: '护眼林绿',
     group: 'classic',
     swatch: '#6F987D',
-    themeColorLight: '#F5F7F5',
+    themeColorLight: '#F6F8F6',
     themeColorDark: '#0A0E0C',
   },
   {
@@ -72,7 +72,7 @@ export const SKIN_OPTIONS: SkinOption[] = [
     desc: '温柔烟紫',
     group: 'classic',
     swatch: '#A683A2',
-    themeColorLight: '#F7F5F7',
+    themeColorLight: '#F8F6F8',
     themeColorDark: '#0D0B0E',
   },
   {
@@ -82,8 +82,8 @@ export const SKIN_OPTIONS: SkinOption[] = [
     group: 'atmosphere',
     swatch: '#DE8BB3',
     swatchGradient: 'linear-gradient(135deg, #f4e2ec 0%, #f8d8e6 52%, #e6def7 100%)',
-    themeColorLight: '#F7ECF2',
-    themeColorDark: '#120E14',
+    themeColorLight: '#FBF6F8',
+    themeColorDark: '#110D13',
   },
   {
     key: 'celestial',
@@ -92,8 +92,8 @@ export const SKIN_OPTIONS: SkinOption[] = [
     group: 'atmosphere',
     swatch: '#7FA6C4',
     swatchGradient: 'linear-gradient(135deg, #d7e6f2 0%, #99bbd6 55%, #6a8eab 100%)',
-    themeColorLight: '#EEF4F9',
-    themeColorDark: '#0B1118',
+    themeColorLight: '#F4F8FC',
+    themeColorDark: '#0A1017',
   },
   {
     key: 'aurora',
@@ -102,7 +102,7 @@ export const SKIN_OPTIONS: SkinOption[] = [
     group: 'atmosphere',
     swatch: '#7FB3D9',
     swatchGradient: 'linear-gradient(135deg, #d9e8f8 0%, #e4dbf5 55%, #f2e2ee 100%)',
-    themeColorLight: '#EEF3FA',
+    themeColorLight: '#F5F7FC',
     themeColorDark: '#0B0F17',
   },
   {
@@ -112,8 +112,8 @@ export const SKIN_OPTIONS: SkinOption[] = [
     group: 'atmosphere',
     swatch: '#9E8FB2',
     swatchGradient: 'linear-gradient(135deg, #dcd2e8 0%, #a898bd 55%, #76698a 100%)',
-    themeColorLight: '#F3F0F7',
-    themeColorDark: '#100E16',
+    themeColorLight: '#F7F5FA',
+    themeColorDark: '#0F0D15',
   },
 ];
 
