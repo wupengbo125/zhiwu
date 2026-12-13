@@ -864,7 +864,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
               <div className="flex items-center gap-1 text-[11.5px] text-paper-muted mt-0.5 min-w-0">
                 <span className="truncate">
-                  {config ? (config.label || config.repo) : '本地离线存储'}
+                  {config ? (config.label || config.repo.split('/').pop() || config.repo) : '本地离线存储'}
                 </span>
                 {repos.length > 0 && (
                   <ChevronsUpDown className="w-3 h-3 shrink-0 opacity-70" />

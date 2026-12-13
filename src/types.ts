@@ -26,7 +26,7 @@ export interface GitHubConfig {
   id?: string;
   /** Optional friendly alias shown in repo switcher */
   label?: string;
-  /** Format: "owner/repo", e.g. "wupengbo125/zhiwu-notes" */
+  /** Format: "owner/repo", e.g. "owner/repo" */
   repo: string;
   /** Branch name, defaults to "main" */
   branch: string;

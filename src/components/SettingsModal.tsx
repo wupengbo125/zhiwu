@@ -268,7 +268,7 @@ const RepoAccordionCard: React.FC<RepoCardEditorProps> = ({
               type="text"
               value={repo}
               onChange={(e) => setRepo(e.target.value)}
-              placeholder="例如：wupengbo125/zhiwu"
+              placeholder="owner/repo"
               className="w-full px-3 py-2 text-sm rounded-2xl bg-paper-sub border border-transparent focus:bg-paper-surface focus:outline-none focus:border-paper-borderStrong"
             />
           </div>

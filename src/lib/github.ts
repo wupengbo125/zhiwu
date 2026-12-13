@@ -64,7 +64,7 @@ function parseRepo(repo: string): { owner: string; name: string } {
     .replace(/^\/+|\/+$/g, '');
   const parts = trimmed.split('/');
   if (parts.length !== 2 || !parts[0] || !parts[1]) {
-    throw new GitHubError(400, '仓库格式应为 用户名/仓库名，例如 wupengbo125/zhiwu-notes');
+    throw new GitHubError(400, '仓库格式应为 用户名/仓库名，例如 owner/repo');
   }
   return { owner: parts[0], name: parts[1] };
 }
