@@ -7,6 +7,7 @@ import {
   CloudOff,
   FileText,
   Folder,
+  FolderOpen,
   FolderPlus,
   Plus,
   RefreshCw,
@@ -16,23 +17,22 @@ import {
   X,
 } from 'lucide-react';
 import type { FolderTreeNode, GitHubConfig, NoteRecord } from '../types';
-import type { SpiritKey } from '../lib/spirits';
 import { getNoteDisplayTitle, getNotePreview } from '../lib/markdown';
-import { SpiritStage } from './SpiritPet';
 
 interface SidebarProps {
   notes: NoteRecord[];
+  customFolders: string[];
   activePath: string | null;
+  activeFolder: string | null;
   pinnedPaths: Set<string>;
   config: GitHubConfig | null;
   isSyncing: boolean;
   syncStatusText: string;
   lastSyncedAt?: number;
   isOnline: boolean;
-  spirit: SpiritKey;
-  spiritVisible: boolean;
   isMobileHome?: boolean;
   onSelectNote: (path: string) => void;
+  onSelectFolder: (folder: string | null) => void;
   onCreateNote: (folderPrefix?: string) => void;
   onCreateFolder: (folderName: string) => void;
   onOpenCommandPalette: () => void;
@@ -40,23 +40,24 @@ interface SidebarProps {
   onOpenSettings: () => void;
 }
 
-function buildTree(notes: NoteRecord[]): FolderTreeNode[] {
+function buildTree(notes: NoteRecord[], customFolders: string[]): FolderTreeNode[] {
   const root: FolderTreeNode[] = [];
   const folderMap = new Map<string, FolderTreeNode>();
 
   const ensureFolder = (folderPath: string): FolderTreeNode => {
-    const existing = folderMap.get(folderPath);
+    const cleaned = folderPath.replace(/^\/+|\/+$/g, '');
+    const existing = folderMap.get(cleaned);
     if (existing) return existing;
 
-    const parts = folderPath.split('/');
+    const parts = cleaned.split('/');
     const name = parts[parts.length - 1];
     const node: FolderTreeNode = {
       name,
-      path: folderPath,
+      path: cleaned,
       type: 'folder',
       children: [],
     };
-    folderMap.set(folderPath, node);
+    folderMap.set(cleaned, node);
 
     if (parts.length === 1) {
       root.push(node);
@@ -66,6 +67,10 @@ function buildTree(notes: NoteRecord[]): FolderTreeNode[] {
     }
     return node;
   };
+
+  for (const folder of customFolders) {
+    if (folder.trim()) ensureFolder(folder.trim());
+  }
 
   for (const note of notes) {
     const parts = note.path.split('/');
@@ -113,17 +118,18 @@ function formatSyncTime(ts?: number): string {
 
 export const Sidebar: React.FC<SidebarProps> = ({
   notes,
+  customFolders,
   activePath,
+  activeFolder,
   pinnedPaths,
   config,
   isSyncing,
   syncStatusText,
   lastSyncedAt,
   isOnline,
-  spirit,
-  spiritVisible,
   isMobileHome = false,
   onSelectNote,
+  onSelectFolder,
   onCreateNote,
   onCreateFolder,
   onOpenCommandPalette,
@@ -173,17 +179,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }, [query, visibleNotes]);
 
-  const tree = useMemo(() => buildTree(visibleNotes), [visibleNotes]);
+  const tree = useMemo(
+    () => buildTree(visibleNotes, customFolders),
+    [visibleNotes, customFolders]
+  );
 
-  const toggleFolder = (path: string) => {
-    setCollapsed((prev) => ({ ...prev, [path]: !prev[path] }));
+  const handleFolderClick = (folderPath: string) => {
+    const isCurrentlySelected = activeFolder === folderPath;
+    if (isCurrentlySelected) {
+      setCollapsed((prev) => ({ ...prev, [folderPath]: !prev[folderPath] }));
+    } else {
+      onSelectFolder(folderPath);
+      setCollapsed((prev) => ({ ...prev, [folderPath]: false }));
+    }
   };
 
   const submitNewFolder = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = folderInput.trim().replace(/^\/+|\/+$/g, '');
     if (cleaned) {
-      onCreateFolder(cleaned);
+      const fullPath = activeFolder ? `${activeFolder}/${cleaned}` : cleaned;
+      onCreateFolder(fullPath);
+      setCollapsed((prev) => ({ ...prev, [fullPath]: false }));
     }
     setFolderInput('');
     setAddingFolder(false);
@@ -202,12 +219,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const renderNode = (node: FolderTreeNode, depth = 0) => {
     if (node.type === 'folder') {
       const isCollapsed = !!collapsed[node.path];
+      const isSelectedFolder = activeFolder === node.path;
+      const childCount = node.children?.length ?? 0;
       return (
         <div key={node.path}>
           <div
-            className="group flex items-center justify-between px-2.5 min-h-[42px] md:min-h-[38px] rounded-xl hover:bg-paper-sub/70 cursor-pointer select-none text-xs font-medium text-paper-muted transition-colors"
+            data-spirit-perch={depth === 0 ? 'card' : undefined}
+            className={`group flex items-center justify-between px-2.5 min-h-[42px] md:min-h-[38px] rounded-xl cursor-pointer select-none text-[13px] transition-colors ${
+              isSelectedFolder
+                ? 'bg-paper-accentSoft text-paper-ink font-semibold border border-paper-accent/30'
+                : 'hover:bg-paper-sub/70 text-paper-muted font-medium border border-transparent'
+            }`}
             style={{ paddingLeft: `${10 + depth * 14}px` }}
-            onClick={() => toggleFolder(node.path)}
+            onClick={() => handleFolderClick(node.path)}
           >
             <div className="flex items-center gap-1.5 min-w-0">
               {isCollapsed ? (
@@ -215,22 +239,41 @@ export const Sidebar: React.FC<SidebarProps> = ({
               ) : (
                 <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-70" />
               )}
-              <Folder className="w-3.5 h-3.5 shrink-0 opacity-80" />
+              {isSelectedFolder ? (
+                <FolderOpen className="w-3.5 h-3.5 shrink-0 text-paper-accent" />
+              ) : (
+                <Folder className="w-3.5 h-3.5 shrink-0 opacity-80" />
+              )}
               <span className="truncate">{node.name}</span>
+              <span className="text-[10.5px] opacity-60 tabular-nums">{childCount}</span>
             </div>
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
+                onSelectFolder(node.path);
                 onCreateNote(node.path);
               }}
-              className="opacity-70 md:opacity-0 md:group-hover:opacity-100 p-1.5 rounded-lg hover:bg-paper-surface transition-opacity"
-              title={`在 ${node.name} 下新建笔记`}
+              className="opacity-85 md:opacity-0 md:group-hover:opacity-100 p-1.5 rounded-lg hover:bg-paper-surface transition-opacity"
+              title={`在「${node.name}」下新建笔记`}
             >
               <Plus className="w-3.5 h-3.5" />
             </button>
           </div>
-          {!isCollapsed && node.children?.map((child) => renderNode(child, depth + 1))}
+          {!isCollapsed && (
+            <div className="space-y-0.5 mt-0.5">
+              {node.children && node.children.length > 0 ? (
+                node.children.map((child) => renderNode(child, depth + 1))
+              ) : (
+                <div
+                  className="text-[11px] text-paper-muted/70 py-1.5"
+                  style={{ paddingLeft: `${30 + depth * 14}px` }}
+                >
+                  空目录 · 点右侧「+」新建笔记
+                </div>
+              )}
+            </div>
+          )}
         </div>
       );
     }
@@ -244,6 +287,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <button
           key={note.path}
           type="button"
+          data-spirit-perch="card"
           onClick={() => onSelectNote(note.path)}
           className="w-full text-left px-3.5 py-3 rounded-2xl bg-paper-surface/90 border border-paper-border active:bg-paper-sub transition-colors"
         >
@@ -292,7 +336,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   /* ========================================================================
-     MOBILE LAYER-1 HOME VIEW (Full-screen 文稿库, Solid Opaque Top Header)
+     MOBILE LAYER-1 HOME VIEW (目录)
      ======================================================================== */
   if (isMobileHome) {
     return (
@@ -305,7 +349,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 alt="纸坞"
                 className="w-7 h-7 rounded-[8px] shadow-sm border border-paper-border"
               />
-              <span className="font-bold text-[16px] tracking-[0.06em] text-paper-ink">纸坞</span>
+              <span className="font-bold text-[16px] tracking-[0.06em] text-paper-ink">目录</span>
               <span className="text-[11px] text-paper-muted tabular-nums">
                 {visibleNotes.length} 篇
               </span>
@@ -327,7 +371,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="button"
                 onClick={() => setAddingFolder((v) => !v)}
                 className="w-10 h-10 -mr-1.5 flex items-center justify-center rounded-xl text-paper-muted active:bg-paper-sub"
-                aria-label="新建文件夹"
+                aria-label="新建目录"
               >
                 <FolderPlus className="w-4 h-4" />
               </button>
@@ -343,7 +387,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 autoFocus
                 value={folderInput}
                 onChange={(e) => setFolderInput(e.target.value)}
-                placeholder="输入文件夹名，回车创建"
+                placeholder={
+                  activeFolder ? `在「${activeFolder}」下新建子目录` : '输入目录名，回车创建'
+                }
                 className="flex-1 px-3 py-2 text-sm rounded-xl bg-paper-surface border border-paper-accent text-paper-ink focus:outline-none"
               />
               <button type="submit" className="btn-primary px-3.5 py-2 text-xs font-semibold">
@@ -353,7 +399,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
 
           {/* Search Bar */}
-          <div className="relative flex items-center">
+          <div className="relative flex items-center" data-spirit-perch="card">
             <Search className="w-4 h-4 absolute left-3.5 text-paper-muted pointer-events-none" />
             <input
               type="text"
@@ -374,7 +420,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
 
           {/* Segmented Tabs */}
-          <div className="grid grid-cols-2 gap-1 bg-paper-sub p-1 rounded-xl border border-paper-border">
+          <div
+            data-spirit-perch="card"
+            className="grid grid-cols-2 gap-1 bg-paper-sub p-1 rounded-xl border border-paper-border"
+          >
             <button
               type="button"
               onClick={() => setTab('all')}
@@ -399,6 +448,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <span>收藏 ({pinnedNotes.length})</span>
             </button>
           </div>
+
+          {/* Active Folder Context Indicator */}
+          {activeFolder && tab === 'all' && !searchResults && (
+            <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-paper-accentSoft border border-paper-accent/25 text-xs">
+              <span className="truncate text-paper-ink">
+                当前目录：<b>{activeFolder}</b>（点底部「+」将新建在此）
+              </span>
+              <button
+                type="button"
+                onClick={() => onSelectFolder(null)}
+                className="text-paper-muted hover:text-paper-ink shrink-0 flex items-center gap-0.5"
+              >
+                <span>根目录</span>
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           {conflictCount > 0 && (
             <div className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400 px-2 py-1.5 rounded-xl bg-amber-500/10">
@@ -467,13 +533,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               tree.map((node) => renderNode(node, 0))
             )}
           </div>
-
-          {/* Spirit Companion Stage on Home Screen */}
-          {spiritVisible && (
-            <div className="pt-2">
-              <SpiritStage spirit={spirit} size={60} />
-            </div>
-          )}
         </div>
       </div>
     );
@@ -510,15 +569,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
             type="button"
             onClick={() => setAddingFolder((v) => !v)}
             className="w-8 h-8 flex items-center justify-center rounded-xl text-paper-muted hover:text-paper-ink hover:bg-paper-sub transition"
-            title="新建文件夹"
+            title="新建目录"
           >
             <FolderPlus className="w-4 h-4" />
           </button>
           <button
             type="button"
-            onClick={() => onCreateNote()}
+            data-spirit-perch="btn"
+            onClick={() => onCreateNote(activeFolder ?? undefined)}
             className="btn-primary flex items-center gap-1 px-3 h-8 text-xs font-semibold"
-            title="新建笔记"
+            title={activeFolder ? `在「${activeFolder}」下新建笔记` : '新建笔记'}
           >
             <Plus className="w-3.5 h-3.5" />
             <span>新建</span>
@@ -534,7 +594,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             autoFocus
             value={folderInput}
             onChange={(e) => setFolderInput(e.target.value)}
-            placeholder="输入文件夹名，回车创建"
+            placeholder={
+              activeFolder ? `在「${activeFolder}」下新建子目录` : '输入目录名，回车创建'
+            }
             className="flex-1 px-2.5 py-2 text-xs rounded-xl bg-paper-surface border border-paper-accent text-paper-ink focus:outline-none"
           />
           <button type="submit" className="btn-primary px-3 py-2 text-xs font-semibold">
@@ -599,6 +661,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span>收藏 ({pinnedNotes.length})</span>
           </button>
         </div>
+
+        {activeFolder && tab === 'all' && !searchResults && (
+          <div className="flex items-center justify-between gap-1.5 px-2.5 py-1 rounded-lg bg-paper-accentSoft text-[11px]">
+            <span className="truncate text-paper-ink">目录：{activeFolder}</span>
+            <button
+              type="button"
+              onClick={() => onSelectFolder(null)}
+              className="text-paper-muted hover:text-paper-ink shrink-0"
+              title="回到根目录"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Note List / Folder Tree */}
@@ -672,15 +748,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </div>
 
-      {/* Subtle Spirit Companion in Desktop Sidebar */}
-      {spiritVisible && (
-        <div className="px-2 border-t border-paper-border/60">
-          <SpiritStage spirit={spirit} size={52} />
-        </div>
-      )}
-
       {/* Footer Sync & Settings Bar */}
-      <div className="border-t border-paper-border px-3 py-2.5 space-y-2 bg-paper-sidebar">
+      <div
+        data-spirit-perch="dock"
+        className="border-t border-paper-border px-3 py-2.5 space-y-2 bg-paper-sidebar"
+      >
         {conflictCount > 0 && (
           <div className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400 px-1">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0" />

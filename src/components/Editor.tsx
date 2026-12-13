@@ -402,10 +402,10 @@ export const Editor: React.FC<EditorProps> = ({
             type="button"
             onClick={onBackToLibrary}
             className="h-10 pl-1 pr-2 -ml-1 flex items-center gap-0.5 rounded-xl text-paper-ink active:bg-paper-sub shrink-0"
-            aria-label="返回文稿列表"
+            aria-label="返回目录"
           >
             <ChevronLeft className="w-5 h-5" />
-            <span className="text-[14px] font-medium">文稿</span>
+            <span className="text-[14px] font-medium">目录</span>
           </button>
 
           <div className="flex-1 min-w-0 flex items-center justify-center">

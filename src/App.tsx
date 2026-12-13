@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FileText, Plus, User } from 'lucide-react';
+import { FolderOpen, Plus, User } from 'lucide-react';
 import type { GitHubConfig, NoteRecord } from './types';
 import {
   clearAllNotes,
@@ -24,6 +24,7 @@ import { Editor, type EditorMode } from './components/Editor';
 import { SettingsContent, SettingsModal } from './components/SettingsModal';
 import { CommandPalette } from './components/CommandPalette';
 import { TocPanel } from './components/TocPanel';
+import { FloatingSpirit } from './components/SpiritPet';
 
 const CONFIG_KEY = 'zhiwu_github_config_v1';
 const MODE_KEY = 'zhiwu_theme_mode_v2';
@@ -33,6 +34,7 @@ const PINNED_KEY = 'zhiwu_pinned_paths_v1';
 const LAST_OPEN_KEY = 'zhiwu_last_open_path_v1';
 const SPIRIT_KEY = 'zhiwu_spirit_v1';
 const SPIRIT_VISIBLE_KEY = 'zhiwu_spirit_visible_v1';
+const FOLDERS_KEY = 'zhiwu_folders_v1';
 
 type MobileScreen = 'library' | 'note' | 'me';
 
@@ -91,6 +93,17 @@ function loadSpiritVisible(): boolean {
   return true;
 }
 
+function loadCustomFolders(): string[] {
+  try {
+    const raw = localStorage.getItem(FOLDERS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 function loadTypography(): TypographyPrefs {
   try {
     const raw = localStorage.getItem(TYPO_KEY);
@@ -111,9 +124,16 @@ function loadPinned(): Set<string> {
   }
 }
 
+function getFolderOfPath(path: string | null): string | null {
+  if (!path || !path.includes('/')) return null;
+  return path.split('/').slice(0, -1).join('/');
+}
+
 export default function App() {
   const [notes, setNotes] = useState<NoteRecord[]>([]);
+  const [customFolders, setCustomFolders] = useState<string[]>(() => loadCustomFolders());
   const [activePath, setActivePath] = useState<string | null>(null);
+  const [activeFolder, setActiveFolder] = useState<string | null>(null);
   const [mode, setMode] = useState<EditorMode>('read');
   const [mobileScreen, setMobileScreen] = useState<MobileScreen>('library');
 
@@ -192,6 +212,10 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(SPIRIT_VISIBLE_KEY, spiritVisible ? '1' : '0');
   }, [spiritVisible]);
+
+  useEffect(() => {
+    localStorage.setItem(FOLDERS_KEY, JSON.stringify(customFolders));
+  }, [customFolders]);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -321,6 +345,7 @@ export default function App() {
 
   const handleSelectNote = (path: string) => {
     setActivePath(path);
+    setActiveFolder(getFolderOfPath(path));
     localStorage.setItem(LAST_OPEN_KEY, path);
     if (window.innerWidth < 768) {
       setMode('read');
@@ -355,20 +380,27 @@ export default function App() {
     scheduleAutoSync();
   };
 
-  const handleCreateNote = async (folderPrefix?: string) => {
+  const handleCreateNote = async (explicitFolder?: string) => {
+    const targetFolder = explicitFolder ?? activeFolder ?? getFolderOfPath(activePath);
     const now = new Date();
     const baseName = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
       now.getDate()
     ).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}${String(
       now.getMinutes()
     ).padStart(2, '0')}`;
-    const prefix = folderPrefix ? `${folderPrefix}/` : '';
+    const prefix = targetFolder ? `${targetFolder}/` : '';
     await createNoteAtPath(`${prefix}${baseName}.md`, baseName);
+    if (targetFolder) {
+      showToast(`已在「${targetFolder}」下新建笔记`);
+    }
   };
 
-  const handleCreateFolder = async (folderName: string) => {
-    await createNoteAtPath(`${folderName}/未命名笔记.md`, '未命名笔记');
-    showToast(`已创建文件夹「${folderName}」`);
+  const handleCreateFolder = (folderPath: string) => {
+    const cleaned = folderPath.trim().replace(/^\/+|\/+$/g, '');
+    if (!cleaned) return;
+    setCustomFolders((prev) => (prev.includes(cleaned) ? prev : [...prev, cleaned]));
+    setActiveFolder(cleaned);
+    showToast(`已创建目录「${cleaned}」`);
   };
 
   const handleChangeContent = async (path: string, content: string) => {
@@ -425,6 +457,7 @@ export default function App() {
     }
 
     await reloadFromDB(newPath);
+    setActiveFolder(getFolderOfPath(newPath));
     localStorage.setItem(LAST_OPEN_KEY, newPath);
     scheduleAutoSync();
   };
@@ -576,6 +609,8 @@ export default function App() {
     }
   };
 
+  const spiritSceneKey = `${mobileScreen}:${settingsOpen ? 'modal' : 'main'}:${mode}`;
+
   return (
     <div className="min-h-[100dvh] md:h-[100dvh] md:overflow-hidden flex w-full zhiwu-backdrop text-paper-ink">
       {/* ====================================================================
@@ -585,16 +620,17 @@ export default function App() {
         <div className="hidden md:block w-64 lg:w-72 shrink-0 h-full">
           <Sidebar
             notes={notes}
+            customFolders={customFolders}
             activePath={activePath}
+            activeFolder={activeFolder}
             pinnedPaths={pinnedPaths}
             config={config}
             isSyncing={isSyncing}
             syncStatusText={syncStatusText}
             lastSyncedAt={lastSyncedAt}
             isOnline={isOnline}
-            spirit={spirit}
-            spiritVisible={spiritVisible}
             onSelectNote={handleSelectNote}
+            onSelectFolder={setActiveFolder}
             onCreateNote={handleCreateNote}
             onCreateFolder={handleCreateFolder}
             onOpenCommandPalette={() => setPaletteOpen(true)}
@@ -605,23 +641,24 @@ export default function App() {
       )}
 
       {/* ====================================================================
-          MOBILE LAYER-1: 文稿主页 (library)
+          MOBILE LAYER-1: 目录 (library)
           ==================================================================== */}
       {mobileScreen === 'library' && (
         <div className="md:hidden flex-1 flex w-full">
           <Sidebar
             notes={notes}
+            customFolders={customFolders}
             activePath={activePath}
+            activeFolder={activeFolder}
             pinnedPaths={pinnedPaths}
             config={config}
             isSyncing={isSyncing}
             syncStatusText={syncStatusText}
             lastSyncedAt={lastSyncedAt}
             isOnline={isOnline}
-            spirit={spirit}
-            spiritVisible={spiritVisible}
             isMobileHome
             onSelectNote={handleSelectNote}
+            onSelectFolder={setActiveFolder}
             onCreateNote={handleCreateNote}
             onCreateFolder={handleCreateFolder}
             onOpenCommandPalette={() => setPaletteOpen(true)}
@@ -632,7 +669,7 @@ export default function App() {
       )}
 
       {/* ====================================================================
-          MOBILE LAYER-1: 我的页面 (me)
+          MOBILE LAYER-1: 我的 (me)
           ==================================================================== */}
       {mobileScreen === 'me' && (
         <div className="md:hidden flex-1 flex flex-col min-h-[100dvh] w-full">
@@ -668,7 +705,7 @@ export default function App() {
       )}
 
       {/* ====================================================================
-          MAIN EDITOR (Always shown on Desktop; shown on Mobile ONLY in 'note')
+          MAIN EDITOR
           ==================================================================== */}
       <div className={`${mobileScreen === 'note' ? 'flex' : 'hidden md:flex'} flex-1 min-w-0`}>
         <Editor
@@ -718,15 +755,17 @@ export default function App() {
       )}
 
       {/* ====================================================================
-          MOBILE LAYER-1 FLOATING 3-KEY DOCK (Hidden in Note Screen!)
-          文稿  |  +  |  我的
+          MOBILE LAYER-1 FLOATING 3-KEY DOCK (目录 | + | 我的)
           ==================================================================== */}
       {mobileScreen !== 'note' && (
         <nav
           className="md:hidden fixed bottom-0 left-1/2 -translate-x-1/2 z-40 w-full max-w-[380px] px-4 pointer-events-none"
           style={{ paddingBottom: 'max(14px, env(safe-area-inset-bottom, 0px))' }}
         >
-          <div className="zhiwu-mobile-dock pointer-events-auto grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl">
+          <div
+            data-spirit-perch="dock"
+            className="zhiwu-mobile-dock pointer-events-auto grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl"
+          >
             <button
               type="button"
               onClick={() => {
@@ -739,8 +778,8 @@ export default function App() {
                   : 'text-paper-muted font-medium active:bg-paper-sub'
               }`}
             >
-              <FileText className="w-4 h-4" />
-              <span>文稿</span>
+              <FolderOpen className="w-4 h-4" />
+              <span>目录</span>
             </button>
 
             <button
@@ -770,6 +809,14 @@ export default function App() {
           </div>
         </nav>
       )}
+
+      {/* Full-screen Roaming Spirit Companion */}
+      <FloatingSpirit
+        spirit={spirit}
+        visible={spiritVisible}
+        sceneKey={spiritSceneKey}
+        quietMode={mobileScreen === 'note' && mode === 'write'}
+      />
 
       {/* Quick Search Palette (Cmd/Ctrl + K) */}
       {paletteOpen && (

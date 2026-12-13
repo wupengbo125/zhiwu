@@ -18,7 +18,7 @@ import {
 } from '../lib/themes';
 import { SPIRIT_OPTIONS, type SpiritKey } from '../lib/spirits';
 import { testGitHubConnection } from '../lib/github';
-import { SpiritSprite, SpiritStage } from './SpiritPet';
+import { SpiritSprite } from './SpiritPet';
 
 export interface SettingsContentProps {
   config: GitHubConfig | null;
@@ -136,7 +136,10 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
   return (
     <div className="space-y-5">
       {/* Top Segmented Tabs */}
-      <div className="grid grid-cols-2 gap-1 bg-paper-sub p-1 rounded-xl border border-paper-border">
+      <div
+        data-spirit-perch="card"
+        className="grid grid-cols-2 gap-1 bg-paper-sub p-1 rounded-xl border border-paper-border"
+      >
         <button
           type="button"
           onClick={() => setSection('appearance')}
@@ -146,7 +149,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
               : 'text-paper-muted hover:text-paper-ink font-medium'
           }`}
         >
-          外观与灵兽
+          外观与灵宠
         </button>
         <button
           type="button"
@@ -166,7 +169,10 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
           {/* Appearance Mode */}
           <div>
             <span className="text-xs font-semibold text-paper-muted block mb-2">外观模式</span>
-            <div className="grid grid-cols-3 gap-1.5 bg-paper-sub p-1 rounded-xl border border-paper-border">
+            <div
+              data-spirit-perch="card"
+              className="grid grid-cols-3 gap-1.5 bg-paper-sub p-1 rounded-xl border border-paper-border"
+            >
               {MODE_OPTIONS.map((opt) => {
                 const active = themeMode === opt.key;
                 return (
@@ -218,7 +224,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2" data-spirit-perch="card">
               {visibleSkins.map((opt) => {
                 const active = skin === opt.key;
                 return (
@@ -250,10 +256,10 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
             </div>
           </div>
 
-          {/* Spirit Companion */}
+          {/* Spirit Companion Picker */}
           <div className="pt-3 border-t border-paper-border space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-paper-muted">灵兽伴侣</span>
+              <span className="text-xs font-semibold text-paper-muted">全屏灵宠</span>
               <button
                 type="button"
                 onClick={() => onToggleSpiritVisible(!spiritVisible)}
@@ -267,13 +273,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
               </button>
             </div>
 
-            {spiritVisible && (
-              <div className="rounded-xl bg-paper-sub/60 border border-paper-border px-2">
-                <SpiritStage spirit={spirit} size={56} />
-              </div>
-            )}
-
-            <div className="grid grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-4 gap-1.5" data-spirit-perch="card">
               {SPIRIT_OPTIONS.map((opt) => {
                 const active = spirit === opt.key;
                 return (
@@ -363,7 +363,10 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
 
           {/* PWA Install Box */}
           <div className="pt-3 border-t border-paper-border">
-            <div className="rounded-xl bg-paper-sub/70 border border-paper-border p-3 flex items-center justify-between gap-3">
+            <div
+              data-spirit-perch="card"
+              className="rounded-xl bg-paper-sub/70 border border-paper-border p-3 flex items-center justify-between gap-3"
+            >
               <div className="min-w-0">
                 <div className="text-xs font-semibold flex items-center gap-1.5">
                   <Laptop className="w-3.5 h-3.5 text-paper-accent" />
@@ -453,7 +456,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
             </div>
           )}
 
-          <div className="flex items-center gap-2 pt-1">
+          <div className="flex items-center gap-2 pt-1" data-spirit-perch="btn">
             <button
               type="button"
               onClick={handleTest}
