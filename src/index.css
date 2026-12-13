@@ -4,29 +4,33 @@
 
 /* ==========================================================================
    1. 外观模式（白天 / 黑夜）基础语义变量
+   --paper-bg-solid 专门供 iOS 固定顶栏使用（100% 不透明实底，彻底杜绝 iOS 26 顶栏虚化）
    ========================================================================== */
 :root,
 html[data-mode="light"] {
   --paper-bg: #FBF9F4;
+  --paper-bg-solid: #FBF9F4;
   --paper-surface: #FFFFFF;
   --paper-sidebar: #F4F0E8;
   --paper-sub: #ECE7DD;
-  --paper-border: rgba(35, 33, 30, 0.09);
+  --paper-border: rgba(35, 33, 30, 0.08);
   --paper-border-strong: rgba(35, 33, 30, 0.16);
-  --paper-ink: #23211E;
+  --paper-ink: #1F1D1A;
   --paper-muted: #766F64;
   --paper-btn-ink: #FFFFFF;
   --paper-accent: #B55239;
   --paper-accent-bright: #983F29;
-  --paper-accent-soft: rgba(181, 82, 57, 0.13);
-  --paper-shadow: 0 10px 28px rgba(24, 26, 31, 0.07);
+  --paper-accent-soft: rgba(181, 82, 57, 0.12);
+  --paper-shadow: 0 10px 28px rgba(24, 26, 31, 0.08);
+  --paper-dock-shadow: 0 10px 28px rgba(24, 26, 31, 0.12), 0 2px 6px rgba(24, 26, 31, 0.05);
   --paper-backdrop: none;
-  --paper-radius-pill: 10px;
+  --paper-radius-pill: 11px;
   color-scheme: light;
 }
 
 html[data-mode="dark"] {
   --paper-bg: #0B0C0F;
+  --paper-bg-solid: #0B0C0F;
   --paper-surface: #12141A;
   --paper-sidebar: #101217;
   --paper-sub: #191C24;
@@ -38,22 +42,24 @@ html[data-mode="dark"] {
   --paper-accent: #D97A60;
   --paper-accent-bright: #E89680;
   --paper-accent-soft: rgba(217, 122, 96, 0.18);
-  --paper-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+  --paper-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  --paper-dock-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06);
   --paper-backdrop: none;
-  --paper-radius-pill: 10px;
+  --paper-radius-pill: 11px;
   color-scheme: dark;
 }
 
 /* ==========================================================================
-   2. 经典莫兰迪皮肤（5 套，继承宿主系统低饱和矿物色）
+   2. 经典莫兰迪皮肤（5 套）
    ========================================================================== */
 html[data-mode="light"][data-skin="mist"] {
   --paper-bg: #F6F7F9;
+  --paper-bg-solid: #F6F7F9;
   --paper-sidebar: #EEF1F5;
   --paper-sub: #E4E9EF;
   --paper-accent: #4B7094;
   --paper-accent-bright: #3A5978;
-  --paper-accent-soft: rgba(75, 112, 148, 0.13);
+  --paper-accent-soft: rgba(75, 112, 148, 0.12);
 }
 html[data-mode="dark"][data-skin="mist"] {
   --paper-accent: #7296BA;
@@ -63,14 +69,16 @@ html[data-mode="dark"][data-skin="mist"] {
 
 html[data-mode="light"][data-skin="cyber"] {
   --paper-bg: #F5F8F8;
+  --paper-bg-solid: #F5F8F8;
   --paper-sidebar: #EBF1F2;
   --paper-sub: #E1EAEB;
   --paper-accent: #2D7F8C;
   --paper-accent-bright: #21646F;
-  --paper-accent-soft: rgba(45, 127, 140, 0.13);
+  --paper-accent-soft: rgba(45, 127, 140, 0.12);
 }
 html[data-mode="dark"][data-skin="cyber"] {
   --paper-bg: #090D12;
+  --paper-bg-solid: #090D12;
   --paper-surface: #10161E;
   --paper-sidebar: #0D1219;
   --paper-sub: #161F2A;
@@ -81,14 +89,16 @@ html[data-mode="dark"][data-skin="cyber"] {
 
 html[data-mode="light"][data-skin="moss"] {
   --paper-bg: #F5F7F5;
+  --paper-bg-solid: #F5F7F5;
   --paper-sidebar: #ECF1EC;
   --paper-sub: #E2E9E2;
   --paper-accent: #4A785C;
   --paper-accent-bright: #396048;
-  --paper-accent-soft: rgba(74, 120, 92, 0.13);
+  --paper-accent-soft: rgba(74, 120, 92, 0.12);
 }
 html[data-mode="dark"][data-skin="moss"] {
   --paper-bg: #0A0E0C;
+  --paper-bg-solid: #0A0E0C;
   --paper-surface: #111714;
   --paper-sidebar: #0E1310;
   --paper-sub: #18211C;
@@ -99,14 +109,16 @@ html[data-mode="dark"][data-skin="moss"] {
 
 html[data-mode="light"][data-skin="mauve"] {
   --paper-bg: #F7F5F7;
+  --paper-bg-solid: #F7F5F7;
   --paper-sidebar: #EFEBF0;
   --paper-sub: #E7E1E8;
   --paper-accent: #8C6387;
   --paper-accent-bright: #734E6F;
-  --paper-accent-soft: rgba(140, 99, 135, 0.13);
+  --paper-accent-soft: rgba(140, 99, 135, 0.12);
 }
 html[data-mode="dark"][data-skin="mauve"] {
   --paper-bg: #0D0B0E;
+  --paper-bg-solid: #0D0B0E;
   --paper-surface: #151217;
   --paper-sidebar: #110E13;
   --paper-sub: #1E1921;
@@ -116,136 +128,145 @@ html[data-mode="dark"][data-skin="mauve"] {
 }
 
 /* ==========================================================================
-   3. 氛围感高级皮肤（4 套，全免费：柔雾渐变画布 + 细腻毛玻璃）
+   3. 氛围感高级皮肤（4 套，全免费：柔和氛围画布 + 实底顶栏防虚化）
    ========================================================================== */
 html[data-mode="light"][data-skin="sakura"] {
   --paper-bg: #F9F2F5;
-  --paper-surface: rgba(255, 255, 255, 0.88);
-  --paper-sidebar: rgba(246, 232, 239, 0.82);
-  --paper-sub: rgba(239, 222, 232, 0.78);
-  --paper-border: rgba(164, 96, 128, 0.13);
+  --paper-bg-solid: #F8EEF3;
+  --paper-surface: #FFFFFF;
+  --paper-sidebar: #F5E9EF;
+  --paper-sub: #EFE0E8;
+  --paper-border: rgba(164, 96, 128, 0.12);
   --paper-border-strong: rgba(164, 96, 128, 0.24);
   --paper-accent: #C05C8B;
   --paper-accent-bright: #A34672;
-  --paper-accent-soft: rgba(192, 92, 139, 0.14);
-  --paper-backdrop: radial-gradient(circle at 12% 10%, rgba(248, 210, 228, 0.55), transparent 46%),
-    radial-gradient(circle at 88% 85%, rgba(226, 214, 248, 0.52), transparent 50%);
+  --paper-accent-soft: rgba(192, 92, 139, 0.13);
+  --paper-backdrop: radial-gradient(circle at 12% 14%, rgba(248, 210, 228, 0.5), transparent 46%),
+    radial-gradient(circle at 88% 85%, rgba(226, 214, 248, 0.48), transparent 50%);
 }
 html[data-mode="dark"][data-skin="sakura"] {
   --paper-bg: #110D13;
-  --paper-surface: rgba(24, 18, 28, 0.88);
-  --paper-sidebar: rgba(20, 15, 23, 0.9);
-  --paper-sub: rgba(34, 25, 39, 0.85);
+  --paper-bg-solid: #110D13;
+  --paper-surface: #19131D;
+  --paper-sidebar: #151018;
+  --paper-sub: #221927;
   --paper-border: rgba(235, 175, 206, 0.11);
   --paper-border-strong: rgba(235, 175, 206, 0.22);
   --paper-accent: #E295B9;
   --paper-accent-bright: #F0B4D0;
   --paper-accent-soft: rgba(226, 149, 185, 0.18);
-  --paper-backdrop: radial-gradient(circle at 15% 12%, rgba(186, 98, 146, 0.16), transparent 45%),
-    radial-gradient(circle at 85% 88%, rgba(128, 102, 184, 0.14), transparent 50%);
+  --paper-backdrop: radial-gradient(circle at 15% 12%, rgba(186, 98, 146, 0.14), transparent 45%),
+    radial-gradient(circle at 85% 88%, rgba(128, 102, 184, 0.12), transparent 50%);
 }
 
 html[data-mode="light"][data-skin="celestial"] {
   --paper-bg: #F1F6FA;
-  --paper-surface: rgba(255, 255, 255, 0.9);
-  --paper-sidebar: rgba(234, 242, 249, 0.86);
-  --paper-sub: rgba(223, 234, 245, 0.8);
-  --paper-border: rgba(74, 114, 148, 0.13);
+  --paper-bg-solid: #EFF4F9;
+  --paper-surface: #FFFFFF;
+  --paper-sidebar: #E9F1F8;
+  --paper-sub: #DFEAF4;
+  --paper-border: rgba(74, 114, 148, 0.12);
   --paper-border-strong: rgba(74, 114, 148, 0.24);
   --paper-accent: #4C7EA6;
   --paper-accent-bright: #3B668A;
-  --paper-accent-soft: rgba(76, 126, 166, 0.14);
+  --paper-accent-soft: rgba(76, 126, 166, 0.13);
   --paper-radius-pill: 9999px;
-  --paper-backdrop: radial-gradient(circle at 80% 8%, rgba(186, 216, 240, 0.48), transparent 48%),
-    radial-gradient(circle at 12% 90%, rgba(202, 224, 242, 0.42), transparent 48%);
+  --paper-backdrop: radial-gradient(circle at 80% 10%, rgba(186, 216, 240, 0.44), transparent 48%),
+    radial-gradient(circle at 12% 90%, rgba(202, 224, 242, 0.38), transparent 48%);
 }
 html[data-mode="dark"][data-skin="celestial"] {
   --paper-bg: #0A1017;
-  --paper-surface: rgba(16, 24, 34, 0.9);
-  --paper-sidebar: rgba(13, 20, 29, 0.92);
-  --paper-sub: rgba(22, 33, 46, 0.88);
+  --paper-bg-solid: #0A1017;
+  --paper-surface: #111923;
+  --paper-sidebar: #0E151E;
+  --paper-sub: #172230;
   --paper-border: rgba(148, 192, 226, 0.12);
   --paper-border-strong: rgba(148, 192, 226, 0.24);
   --paper-accent: #7FA6C4;
   --paper-accent-bright: #A5C6DF;
   --paper-accent-soft: rgba(127, 166, 196, 0.2);
   --paper-radius-pill: 9999px;
-  --paper-backdrop: radial-gradient(circle at 80% 10%, rgba(86, 134, 174, 0.16), transparent 46%),
-    radial-gradient(circle at 14% 88%, rgba(64, 102, 138, 0.13), transparent 50%);
+  --paper-backdrop: radial-gradient(circle at 80% 10%, rgba(86, 134, 174, 0.14), transparent 46%),
+    radial-gradient(circle at 14% 88%, rgba(64, 102, 138, 0.12), transparent 50%);
 }
 
 html[data-mode="light"][data-skin="aurora"] {
   --paper-bg: #F2F5FB;
-  --paper-surface: rgba(255, 255, 255, 0.88);
-  --paper-sidebar: rgba(235, 240, 250, 0.82);
-  --paper-sub: rgba(226, 232, 246, 0.8);
-  --paper-border: rgba(96, 114, 168, 0.13);
+  --paper-bg-solid: #F0F4FA;
+  --paper-surface: #FFFFFF;
+  --paper-sidebar: #EAEFF9;
+  --paper-sub: #E1E8F6;
+  --paper-border: rgba(96, 114, 168, 0.12);
   --paper-border-strong: rgba(96, 114, 168, 0.23);
   --paper-accent: #5282B8;
   --paper-accent-bright: #3F6999;
-  --paper-accent-soft: rgba(82, 130, 184, 0.14);
-  --paper-backdrop: radial-gradient(circle at 14% 12%, rgba(196, 222, 250, 0.54), transparent 46%),
-    radial-gradient(circle at 85% 20%, rgba(225, 212, 248, 0.48), transparent 48%),
-    radial-gradient(circle at 60% 92%, rgba(244, 218, 236, 0.42), transparent 50%);
+  --paper-accent-soft: rgba(82, 130, 184, 0.13);
+  --paper-backdrop: radial-gradient(circle at 14% 14%, rgba(196, 222, 250, 0.5), transparent 46%),
+    radial-gradient(circle at 85% 24%, rgba(225, 212, 248, 0.44), transparent 48%),
+    radial-gradient(circle at 60% 92%, rgba(244, 218, 236, 0.38), transparent 50%);
 }
 html[data-mode="dark"][data-skin="aurora"] {
   --paper-bg: #0B0F17;
-  --paper-surface: rgba(17, 22, 34, 0.88);
-  --paper-sidebar: rgba(14, 19, 29, 0.9);
-  --paper-sub: rgba(24, 31, 48, 0.86);
+  --paper-bg-solid: #0B0F17;
+  --paper-surface: #121825;
+  --paper-sidebar: #0F141F;
+  --paper-sub: #182032;
   --paper-border: rgba(162, 188, 235, 0.11);
   --paper-border-strong: rgba(162, 188, 235, 0.22);
   --paper-accent: #82B3DF;
   --paper-accent-bright: #A8CEF0;
   --paper-accent-soft: rgba(130, 179, 223, 0.19);
-  --paper-backdrop: radial-gradient(circle at 14% 12%, rgba(88, 138, 198, 0.15), transparent 45%),
-    radial-gradient(circle at 84% 80%, rgba(138, 108, 196, 0.14), transparent 48%);
+  --paper-backdrop: radial-gradient(circle at 14% 12%, rgba(88, 138, 198, 0.14), transparent 45%),
+    radial-gradient(circle at 84% 80%, rgba(138, 108, 196, 0.12), transparent 48%);
 }
 
 html[data-mode="light"][data-skin="amethyst"] {
   --paper-bg: #F5F2F8;
-  --paper-surface: rgba(255, 255, 255, 0.9);
-  --paper-sidebar: rgba(239, 234, 246, 0.84);
-  --paper-sub: rgba(231, 224, 240, 0.82);
-  --paper-border: rgba(116, 98, 146, 0.13);
+  --paper-bg-solid: #F4F0F7;
+  --paper-surface: #FFFFFF;
+  --paper-sidebar: #EEEAF5;
+  --paper-sub: #E6E0F0;
+  --paper-border: rgba(116, 98, 146, 0.12);
   --paper-border-strong: rgba(116, 98, 146, 0.24);
   --paper-accent: #7A639C;
   --paper-accent-bright: #614C80;
-  --paper-accent-soft: rgba(122, 99, 156, 0.14);
-  --paper-backdrop: radial-gradient(circle at 82% 14%, rgba(214, 200, 236, 0.52), transparent 48%),
-    radial-gradient(circle at 14% 88%, rgba(226, 214, 240, 0.42), transparent 46%);
+  --paper-accent-soft: rgba(122, 99, 156, 0.13);
+  --paper-backdrop: radial-gradient(circle at 82% 14%, rgba(214, 200, 236, 0.46), transparent 48%),
+    radial-gradient(circle at 14% 88%, rgba(226, 214, 240, 0.38), transparent 46%);
 }
 html[data-mode="dark"][data-skin="amethyst"] {
   --paper-bg: #0F0D15;
-  --paper-surface: rgba(22, 19, 31, 0.9);
-  --paper-sidebar: rgba(18, 15, 26, 0.92);
-  --paper-sub: rgba(31, 26, 44, 0.88);
+  --paper-bg-solid: #0F0D15;
+  --paper-surface: #171421;
+  --paper-sidebar: #13101B;
+  --paper-sub: #201B2D;
   --paper-border: rgba(184, 166, 214, 0.11);
   --paper-border-strong: rgba(184, 166, 214, 0.22);
   --paper-accent: #A997C4;
   --paper-accent-bright: #C6B8DC;
   --paper-accent-soft: rgba(169, 151, 196, 0.19);
-  --paper-backdrop: radial-gradient(circle at 82% 14%, rgba(128, 106, 174, 0.16), transparent 46%),
-    radial-gradient(circle at 14% 88%, rgba(96, 78, 138, 0.13), transparent 48%);
+  --paper-backdrop: radial-gradient(circle at 82% 14%, rgba(128, 106, 174, 0.14), transparent 46%),
+    radial-gradient(circle at 14% 88%, rgba(96, 78, 138, 0.12), transparent 48%);
 }
 
 /* ==========================================================================
-   4. 全局布局与安全区
+   4. 全局布局（移动端自然窗口滚动防 iOS 虚化，桌面端固定三栏应用工作台）
    ========================================================================== */
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
 }
 
-html,
-body,
-#root {
-  height: 100%;
-  min-height: 100dvh;
+html {
+  background-color: var(--paper-bg-solid);
+}
+
+body {
   margin: 0;
-  padding: 0;
-  background-color: var(--paper-bg);
+  min-height: 100dvh;
+  background-color: var(--paper-bg-solid);
   color: var(--paper-ink);
+  overflow-x: hidden;
   transition: background-color 0.22s ease, color 0.18s ease;
 }
 
@@ -253,6 +274,19 @@ body,
   background-color: var(--paper-bg);
   background-image: var(--paper-backdrop);
   background-attachment: fixed;
+}
+
+/* 移动端固定实底顶栏（完全复刻大发财防 iOS 26 顶栏虚化方案） */
+.zhiwu-mobile-header {
+  background-color: var(--paper-bg-solid);
+  border-bottom: 1px solid var(--paper-border);
+  padding-top: calc(env(safe-area-inset-top, 0px) + 8px);
+}
+
+.zhiwu-mobile-dock {
+  background-color: var(--paper-surface);
+  border: 1px solid var(--paper-border-strong);
+  box-shadow: var(--paper-dock-shadow);
 }
 
 .safe-top {
@@ -279,11 +313,11 @@ body,
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(128, 128, 128, 0.26);
+  background: rgba(128, 128, 128, 0.25);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(128, 128, 128, 0.44);
+  background: rgba(128, 128, 128, 0.42);
 }
 
 .btn-primary {
@@ -299,21 +333,31 @@ body,
   transform: translateY(1px) scale(0.99);
 }
 
+.btn-ghost {
+  background-color: var(--paper-surface);
+  border: 1px solid var(--paper-border-strong);
+  color: var(--paper-ink);
+  border-radius: var(--paper-radius-pill);
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+.btn-ghost:hover {
+  background-color: var(--paper-sub);
+}
+
 .panel-card {
   background: var(--paper-surface);
   border: 1px solid var(--paper-border);
   box-shadow: var(--paper-shadow);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
 }
 
 /* ==========================================================================
-   5. 整页阅读排版（.prose-zhiwu）
+   5. 精品杂志级整页阅读排版（.prose-zhiwu）
    ========================================================================== */
 .prose-zhiwu {
   color: var(--paper-ink);
-  line-height: 1.88;
+  line-height: 1.9;
   word-break: break-word;
+  letter-spacing: 0.01em;
 }
 
 .prose-zhiwu.prose-sm {
@@ -327,41 +371,42 @@ body,
 }
 
 .prose-zhiwu h1 {
-  font-size: 1.82em;
+  font-size: 1.85em;
   font-weight: 700;
-  line-height: 1.3;
-  margin: 0.35em 0 0.7em;
-  letter-spacing: -0.015em;
-  scroll-margin-top: 24px;
+  line-height: 1.28;
+  margin: 0.15em 0 0.72em;
+  letter-spacing: -0.02em;
+  scroll-margin-top: 76px;
 }
 
 .prose-zhiwu h2 {
-  font-size: 1.38em;
+  font-size: 1.35em;
   font-weight: 700;
   line-height: 1.38;
-  margin: 1.5em 0 0.55em;
-  padding-bottom: 0.28em;
+  margin: 1.65em 0 0.6em;
+  padding-bottom: 0.32em;
   border-bottom: 1px solid var(--paper-border);
-  scroll-margin-top: 24px;
+  letter-spacing: -0.01em;
+  scroll-margin-top: 76px;
 }
 
 .prose-zhiwu h3 {
-  font-size: 1.15em;
+  font-size: 1.14em;
   font-weight: 600;
   line-height: 1.45;
-  margin: 1.25em 0 0.45em;
-  scroll-margin-top: 24px;
+  margin: 1.35em 0 0.45em;
+  scroll-margin-top: 76px;
 }
 
 .prose-zhiwu h4 {
   font-size: 1.02em;
   font-weight: 600;
-  margin: 1em 0 0.4em;
-  scroll-margin-top: 24px;
+  margin: 1.1em 0 0.4em;
+  scroll-margin-top: 76px;
 }
 
 .prose-zhiwu p {
-  margin: 0.75em 0;
+  margin: 0.8em 0;
 }
 
 .prose-zhiwu a {
@@ -378,24 +423,24 @@ body,
 .prose-zhiwu mark {
   background: var(--paper-accent-soft);
   color: var(--paper-ink);
-  padding: 0.06em 0.26em;
-  border-radius: 4px;
+  padding: 0.06em 0.28em;
+  border-radius: 5px;
 }
 
 .prose-zhiwu ul {
   list-style-type: disc;
   padding-left: 1.55em;
-  margin: 0.65em 0;
+  margin: 0.7em 0;
 }
 
 .prose-zhiwu ol {
   list-style-type: decimal;
   padding-left: 1.55em;
-  margin: 0.65em 0;
+  margin: 0.7em 0;
 }
 
 .prose-zhiwu li {
-  margin: 0.32em 0;
+  margin: 0.36em 0;
 }
 
 .prose-zhiwu li:has(> .zhiwu-task-checkbox) {
@@ -403,13 +448,13 @@ body,
   margin-left: -1.4em;
   display: flex;
   align-items: flex-start;
-  gap: 0.55em;
+  gap: 0.58em;
 }
 
 .zhiwu-task-checkbox {
   margin-top: 0.38em;
-  width: 16px;
-  height: 16px;
+  width: 17px;
+  height: 17px;
   accent-color: var(--paper-accent);
   cursor: pointer;
   flex-shrink: 0;
@@ -417,25 +462,25 @@ body,
 
 .prose-zhiwu blockquote {
   border-left: 3px solid var(--paper-accent);
-  padding: 0.35em 0.9em 0.35em 1.05em;
-  margin: 1em 0;
+  padding: 0.4em 0.95em 0.4em 1.1em;
+  margin: 1.1em 0;
   color: var(--paper-muted);
   background: var(--paper-sub);
-  border-radius: 0 10px 10px 0;
+  border-radius: 0 12px 12px 0;
 }
 
 .prose-zhiwu code {
   font-family: "JetBrains Mono", "SF Mono", Menlo, monospace;
-  font-size: 0.87em;
+  font-size: 0.86em;
   background: var(--paper-sub);
-  padding: 0.14em 0.38em;
-  border-radius: 5px;
+  padding: 0.14em 0.4em;
+  border-radius: 6px;
   border: 1px solid var(--paper-border);
 }
 
 .prose-zhiwu .zhiwu-code-wrap {
   position: relative;
-  margin: 1em 0;
+  margin: 1.1em 0;
 }
 
 .prose-zhiwu .zhiwu-code-copy {
@@ -443,13 +488,13 @@ body,
   top: 8px;
   right: 8px;
   font-size: 11px;
-  padding: 3px 9px;
-  border-radius: 6px;
+  padding: 3px 10px;
+  border-radius: 7px;
   background: var(--paper-surface);
   color: var(--paper-muted);
   border: 1px solid var(--paper-border-strong);
   cursor: pointer;
-  opacity: 0.82;
+  opacity: 0.86;
   transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
@@ -466,7 +511,7 @@ body,
   padding: 1.05em 1.15em;
   overflow-x: auto;
   margin: 0;
-  line-height: 1.62;
+  line-height: 1.65;
 }
 
 .prose-zhiwu pre code {
@@ -479,20 +524,20 @@ body,
 .prose-zhiwu hr {
   border: none;
   border-top: 1px solid var(--paper-border-strong);
-  margin: 1.75em 0;
+  margin: 1.85em 0;
 }
 
 .prose-zhiwu table {
   width: 100%;
   border-collapse: collapse;
-  margin: 1em 0;
+  margin: 1.1em 0;
   font-size: 0.93em;
 }
 
 .prose-zhiwu th,
 .prose-zhiwu td {
   border: 1px solid var(--paper-border-strong);
-  padding: 0.55em 0.8em;
+  padding: 0.55em 0.85em;
   text-align: left;
 }
 
@@ -503,7 +548,7 @@ body,
 
 .prose-zhiwu img {
   max-width: 100%;
-  border-radius: 10px;
-  margin: 0.85em 0;
+  border-radius: 12px;
+  margin: 0.9em 0;
   border: 1px solid var(--paper-border);
 }

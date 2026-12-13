@@ -199,7 +199,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       return (
         <div key={node.path}>
           <div
-            className="group flex items-center justify-between px-2.5 py-1.5 rounded-xl hover:bg-paper-sub/70 cursor-pointer select-none text-xs font-medium text-paper-muted transition-colors"
+            className="group flex items-center justify-between px-2.5 min-h-[38px] rounded-xl hover:bg-paper-sub/70 cursor-pointer select-none text-xs font-medium text-paper-muted transition-colors"
             style={{ paddingLeft: `${10 + depth * 14}px` }}
             onClick={() => toggleFolder(node.path)}
           >
@@ -218,7 +218,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 e.stopPropagation();
                 onCreateNote(node.path);
               }}
-              className="opacity-0 group-hover:opacity-100 p-1 rounded-lg hover:bg-paper-surface transition-opacity"
+              className="opacity-70 md:opacity-0 md:group-hover:opacity-100 p-1.5 rounded-lg hover:bg-paper-surface transition-opacity"
               title={`在 ${node.name} 下新建笔记`}
             >
               <Plus className="w-3.5 h-3.5" />
@@ -240,7 +240,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           onSelectNote(note.path);
           onCloseMobile?.();
         }}
-        className={`w-full text-left flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13.5px] transition-all ${
+        className={`w-full text-left flex items-center justify-between gap-2 px-2.5 min-h-[40px] rounded-xl text-[13.5px] transition-all ${
           isActive
             ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm border border-paper-border'
             : 'text-paper-ink/85 hover:bg-paper-sub/65 border border-transparent'
@@ -264,14 +264,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   return (
-    <aside className="flex flex-col h-full bg-paper-sidebar backdrop-blur-md border-r border-paper-border safe-top safe-bottom">
+    <aside
+      className="flex flex-col h-full bg-paper-sidebar border-r border-paper-border"
+      style={{
+        paddingTop: 'env(safe-area-inset-top, 0px)',
+        paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+      }}
+    >
       {/* Brand Header */}
-      <div className="flex items-center justify-between px-4 pt-3.5 pb-2.5">
+      <div className="flex items-center justify-between px-4 pt-4 pb-3">
         <div className="flex items-center gap-2.5">
-          <img src="/icons/icon.svg" alt="纸坞" className="w-7 h-7 rounded-lg shadow-sm" />
+          <img
+            src="/icons/icon-192.png?v=3"
+            alt="纸坞"
+            className="w-8 h-8 rounded-[9px] shadow-sm border border-paper-border"
+          />
           <div>
-            <div className="font-bold text-[15px] leading-tight tracking-wide">纸坞</div>
-            <div className="text-[11px] text-paper-muted leading-tight tabular-nums">
+            <div className="font-bold text-[15px] leading-tight tracking-[0.06em]">纸坞</div>
+            <div className="text-[11px] text-paper-muted leading-tight tabular-nums mt-0.5">
               {visibleNotes.length} 篇笔记
             </div>
           </div>
@@ -280,7 +290,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={() => setAddingFolder((v) => !v)}
-            className="p-1.5 rounded-lg text-paper-muted hover:text-paper-ink hover:bg-paper-sub transition"
+            className="w-8 h-8 flex items-center justify-center rounded-xl text-paper-muted hover:text-paper-ink hover:bg-paper-sub transition"
             title="新建文件夹"
           >
             <FolderPlus className="w-4 h-4" />
@@ -288,7 +298,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={() => onCreateNote()}
-            className="btn-primary flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold"
+            className="btn-primary flex items-center gap-1 px-3 h-8 text-xs font-semibold"
             title="新建笔记"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -298,7 +308,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               type="button"
               onClick={onCloseMobile}
-              className="md:hidden p-1.5 rounded-lg text-paper-muted hover:bg-paper-sub"
+              className="md:hidden w-8 h-8 flex items-center justify-center rounded-xl text-paper-muted hover:bg-paper-sub"
               aria-label="关闭目录"
             >
               <X className="w-4 h-4" />
@@ -309,26 +319,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Inline New Folder Input */}
       {addingFolder && (
-        <form onSubmit={submitNewFolder} className="px-3 pb-2 flex items-center gap-1.5">
+        <form onSubmit={submitNewFolder} className="px-3 pb-2.5 flex items-center gap-1.5">
           <input
             type="text"
             autoFocus
             value={folderInput}
             onChange={(e) => setFolderInput(e.target.value)}
             placeholder="输入文件夹名，回车创建"
-            className="flex-1 px-2.5 py-1.5 text-xs rounded-lg bg-paper-surface border border-paper-accent text-paper-ink focus:outline-none"
+            className="flex-1 px-2.5 py-2 text-xs rounded-xl bg-paper-surface border border-paper-accent text-paper-ink focus:outline-none"
           />
           <button
             type="submit"
-            className="px-2.5 py-1.5 rounded-lg bg-paper-accent text-paper-btnInk text-xs font-medium"
+            className="btn-primary px-3 py-2 text-xs font-semibold"
           >
             建好
           </button>
         </form>
       )}
 
-      {/* Search Bar + Cmd+K Trigger */}
-      <div className="px-3 pb-2 space-y-2">
+      {/* Search Bar + Segmented Tabs */}
+      <div className="px-3 pb-2.5 space-y-2">
         <div className="relative flex items-center">
           <Search className="w-3.5 h-3.5 absolute left-3 text-paper-muted pointer-events-none" />
           <input
@@ -336,7 +346,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="搜索标题或正文..."
-            className="w-full pl-8 pr-14 py-1.5 text-xs rounded-xl bg-paper-surface border border-paper-border text-paper-ink placeholder:text-paper-muted/70 focus:outline-none focus:border-paper-accent"
+            className="w-full pl-8 pr-12 py-2 text-xs rounded-xl bg-paper-surface border border-paper-border text-paper-ink placeholder:text-paper-muted/70 focus:outline-none focus:border-paper-accent"
           />
           {query ? (
             <button
@@ -358,12 +368,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
         </div>
 
-        {/* Segmented Filter (Host System style) */}
-        <div className="grid grid-cols-2 gap-1 bg-paper-sub p-0.5 rounded-xl border border-paper-border">
+        <div className="grid grid-cols-2 gap-1 bg-paper-sub p-1 rounded-xl border border-paper-border">
           <button
             type="button"
             onClick={() => setTab('all')}
-            className={`py-1 rounded-lg text-xs transition-colors ${
+            className={`py-1.5 rounded-lg text-xs transition-colors ${
               tab === 'all'
                 ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
                 : 'text-paper-muted hover:text-paper-ink'
@@ -374,7 +383,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={() => setTab('pinned')}
-            className={`py-1 rounded-lg text-xs transition-colors flex items-center justify-center gap-1 ${
+            className={`py-1.5 rounded-lg text-xs transition-colors flex items-center justify-center gap-1 ${
               tab === 'pinned'
                 ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
                 : 'text-paper-muted hover:text-paper-ink'
@@ -402,7 +411,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     onSelectNote(note.path);
                     onCloseMobile?.();
                   }}
-                  className={`w-full text-left px-3 py-2 rounded-xl transition-colors ${
+                  className={`w-full text-left px-3 py-2.5 rounded-xl transition-colors ${
                     isActive
                       ? 'bg-paper-surface shadow-sm border border-paper-border'
                       : 'hover:bg-paper-sub/65 border border-transparent'
@@ -426,7 +435,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className="text-center text-xs text-paper-muted py-12 px-4 leading-relaxed">
               还没有收藏笔记
               <br />
-              点笔记右上角的星标即可置顶收藏
+              在笔记菜单中点「收藏置顶」即可归入这里
             </div>
           ) : (
             pinnedNotes.map((note) => {
@@ -439,7 +448,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     onSelectNote(note.path);
                     onCloseMobile?.();
                   }}
-                  className={`w-full text-left px-3 py-2 rounded-xl transition-colors ${
+                  className={`w-full text-left px-3 py-2.5 rounded-xl transition-colors ${
                     isActive
                       ? 'bg-paper-surface shadow-sm border border-paper-border font-semibold'
                       : 'hover:bg-paper-sub/65 border border-transparent'
@@ -466,7 +475,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Footer Sync & Settings Bar */}
-      <div className="border-t border-paper-border px-3 py-2.5 space-y-2 bg-paper-sidebar/90">
+      <div className="border-t border-paper-border px-3 py-2.5 space-y-2 bg-paper-sidebar">
         {conflictCount > 0 && (
           <div className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400 px-1">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
@@ -478,7 +487,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             type="button"
             onClick={config ? onSync : onOpenSettings}
             disabled={isSyncing}
-            className="flex-1 flex items-center gap-2 px-2.5 py-1.5 rounded-xl hover:bg-paper-sub text-left transition min-w-0"
+            className="flex-1 flex items-center gap-2 px-2.5 py-2 rounded-xl hover:bg-paper-sub text-left transition min-w-0"
           >
             {!isOnline ? (
               <CloudOff className="w-4 h-4 text-paper-muted shrink-0" />
@@ -508,7 +517,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={onOpenSettings}
-            className="p-2 rounded-xl text-paper-muted hover:text-paper-ink hover:bg-paper-sub transition"
+            className="w-9 h-9 flex items-center justify-center rounded-xl text-paper-muted hover:text-paper-ink hover:bg-paper-sub transition shrink-0"
             title="外观与设置"
             aria-label="外观与设置"
           >

@@ -1,5 +1,11 @@
-const CACHE_NAME = 'zhiwu-shell-v2';
-const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png'];
+const CACHE_NAME = 'zhiwu-shell-v3';
+const APP_SHELL = [
+  '/',
+  '/index.html',
+  '/manifest.webmanifest?v=3',
+  '/apple-touch-icon.png?v=3',
+  '/icons/icon-192.png?v=3',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

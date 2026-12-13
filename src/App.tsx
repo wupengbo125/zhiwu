@@ -134,19 +134,21 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
   }, []);
 
-  // Apply data-mode, data-skin, dark class, and dynamic theme-color meta tag
+  // Sync data-mode, data-skin, dark class, and single theme-color meta tag
   useEffect(() => {
     const apply = () => {
       const resolved = resolveThemeMode(themeMode);
       const root = document.documentElement;
       root.setAttribute('data-mode', resolved);
       root.setAttribute('data-skin', skin);
+      document.body.setAttribute('data-mode', resolved);
+      document.body.setAttribute('data-skin', skin);
       if (resolved === 'dark') root.classList.add('dark');
       else root.classList.remove('dark');
 
       const skinOpt = getSkinOption(skin);
       const color = resolved === 'dark' ? skinOpt.themeColorDark : skinOpt.themeColorLight;
-      let meta = document.querySelector('meta[name="theme-color"]:not([media])') as HTMLMetaElement | null;
+      let meta = document.querySelector('meta[name="theme-color"]') as HTMLMetaElement | null;
       if (!meta) {
         meta = document.createElement('meta');
         meta.name = 'theme-color';
@@ -170,7 +172,6 @@ export default function App() {
     localStorage.setItem(TYPO_KEY, JSON.stringify(typography));
   }, [typography]);
 
-  // Capture desktop/Android PWA install event
   useEffect(() => {
     const handler = (e: Event) => {
       e.preventDefault();
@@ -180,7 +181,6 @@ export default function App() {
     return () => window.removeEventListener('beforeinstallprompt', handler);
   }, []);
 
-  // Online / Offline listeners
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
     const onOffline = () => setIsOnline(false);
@@ -249,7 +249,6 @@ export default function App() {
     [config, reloadFromDB, showToast]
   );
 
-  // Instant boot from IndexedDB + silent background sync
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -276,7 +275,6 @@ export default function App() {
     }
   }, [isOnline, config, runSync]);
 
-  // Global keyboard shortcuts: Cmd/Ctrl+K (Quick Search), Cmd/Ctrl+S (Sync)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -305,6 +303,7 @@ export default function App() {
     localStorage.setItem(LAST_OPEN_KEY, path);
     if (window.innerWidth < 768) {
       setMode('read');
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     }
   };
 
@@ -554,8 +553,8 @@ export default function App() {
   };
 
   return (
-    <div className="flex h-full w-full overflow-hidden zhiwu-backdrop text-paper-ink">
-      {/* Desktop Sidebar (collapsible for Focus Mode) */}
+    <div className="min-h-[100dvh] md:h-[100dvh] md:overflow-hidden flex w-full zhiwu-backdrop text-paper-ink">
+      {/* Desktop Sidebar */}
       {showDesktopSidebar && (
         <div className="hidden md:block w-64 lg:w-72 shrink-0 h-full">
           <Sidebar
@@ -580,10 +579,10 @@ export default function App() {
       {/* Mobile Drawer Sidebar */}
       {mobileMenuOpen && (
         <div
-          className="fixed inset-0 z-40 md:hidden flex"
+          className="fixed inset-0 z-50 md:hidden flex"
           onClick={() => setMobileMenuOpen(false)}
         >
-          <div className="fixed inset-0 bg-black/45 backdrop-blur-[1px]" />
+          <div className="fixed inset-0 bg-black/45" />
           <div
             className="relative z-10 w-[82vw] max-w-[310px] h-full shadow-2xl"
             onClick={(e) => e.stopPropagation()}
@@ -630,10 +629,12 @@ export default function App() {
         onTogglePin={handleTogglePin}
         onChangeMode={setMode}
         onChangeContent={handleChangeContent}
+        onCreateNote={() => handleCreateNote()}
         onRenameNote={handleRenameNote}
         onDeleteNote={handleDeleteNote}
         onResolveConflict={handleResolveConflict}
         onOpenMobileMenu={() => setMobileMenuOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
         onSync={() => runSync(undefined, false)}
         onToast={showToast}
       />
@@ -681,7 +682,10 @@ export default function App() {
 
       {/* Toast */}
       {toast && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-paper-ink text-paper-bg text-xs font-medium shadow-lg pointer-events-none">
+        <div
+          className="fixed left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-paper-ink text-paper-bg text-xs font-medium shadow-lg pointer-events-none"
+          style={{ bottom: 'calc(84px + env(safe-area-inset-bottom, 0px))' }}
+        >
           {toast}
         </div>
       )}
