@@ -17,6 +17,7 @@ interface BottomSheetProps {
  * 统一 iOS 26 Liquid Glass 底部弹出 Sheet（Portal 到 document.body + Framer Motion 物理弹簧）：
  * - 贴底全宽（零底部空白）+ 32px 大圆角 + 半透明毛玻璃质感 + 清晰不模糊的轻遮罩
  * - 顶部醒目拖动横杠 + 呼出到顶轻微 Q 弹定住（底部带防过冲延展区，弹起绝不露底缝）
+ * - 展开期间锁定底层页面滚动，下拉任意区域都不会带动背后的笔记页滚动
  */
 export const BottomSheet: React.FC<BottomSheetProps> = ({
   title,
@@ -33,11 +34,12 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
   const dragRef = useRef<{
     active: boolean;
+    fromHandle: boolean;
     startY: number;
     lastY: number;
     lastTime: number;
     vy: number;
-  }>({ active: false, startY: 0, lastY: 0, lastTime: 0, vy: 0 });
+  }>({ active: false, fromHandle: false, startY: 0, lastY: 0, lastTime: 0, vy: 0 });
 
   useEffect(() => {
     const controls = animate(y, 0, {
@@ -48,6 +50,61 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     });
     return () => controls.stop();
   }, [y]);
+
+  // 弹出层展开时锁死底层页面滚动（若已被抽屉锁住则不重复覆盖）
+  useEffect(() => {
+    if (typeof window === 'undefined' || window.innerWidth >= 768) return;
+    const html = document.documentElement;
+    const body = document.body;
+    if (body.style.position === 'fixed') return;
+
+    const scrollY = window.scrollY;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevBodyPosition = body.style.position;
+    const prevBodyTop = body.style.top;
+    const prevBodyLeft = body.style.left;
+    const prevBodyRight = body.style.right;
+    const prevBodyWidth = body.style.width;
+    const prevBodyOverflow = body.style.overflow;
+
+    html.style.overflow = 'hidden';
+    body.style.position = 'fixed';
+    body.style.top = `-${scrollY}px`;
+    body.style.left = '0';
+    body.style.right = '0';
+    body.style.width = '100%';
+    body.style.overflow = 'hidden';
+
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      body.style.position = prevBodyPosition;
+      body.style.top = prevBodyTop;
+      body.style.left = prevBodyLeft;
+      body.style.right = prevBodyRight;
+      body.style.width = prevBodyWidth;
+      body.style.overflow = prevBodyOverflow;
+      window.scrollTo(0, scrollY);
+    };
+  }, []);
+
+  // 非 passive touchmove：在内容区顶部下拉关闭（或内容未超出无需滚动）时阻止原生滚动穿透到底层笔记
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const onNativeTouchMove = (e: TouchEvent) => {
+      const d = dragRef.current;
+      if (!d.active) return;
+      const cy = e.touches[0]?.clientY ?? d.startY;
+      const dy = cy - d.startY;
+      const canScroll = el.scrollHeight > el.clientHeight + 1;
+
+      if (d.fromHandle || dy > 0 || !canScroll) {
+        if (e.cancelable) e.preventDefault();
+      }
+    };
+    el.addEventListener('touchmove', onNativeTouchMove, { passive: false });
+    return () => el.removeEventListener('touchmove', onNativeTouchMove);
+  }, []);
 
   const dismiss = (velocity = 0) => {
     const target = Math.max(window.innerHeight * 0.78, 460);
@@ -68,6 +125,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     const cy = e.touches[0].clientY;
     dragRef.current = {
       active: true,
+      fromHandle,
       startY: cy,
       lastY: cy,
       lastTime: performance.now(),
@@ -80,6 +138,15 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     if (!d.active) return;
     const cy = e.touches[0].clientY;
     const dy = cy - d.startY;
+
+    // 内容区本身可滚动且用户向上滑时，把控制权交还给内容区滚动
+    const el = scrollRef.current;
+    if (!d.fromHandle && dy < 0 && el && el.scrollHeight > el.clientHeight + 1) {
+      d.active = false;
+      y.set(0);
+      return;
+    }
+
     const now = performance.now();
     const dt = Math.max(1, now - d.lastTime);
     d.vy = ((cy - d.lastY) / dt) * 1000;
@@ -114,7 +181,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   const node = (
     <motion.div
       style={{ backgroundColor: backdropBg }}
-      className="fixed inset-0 z-[60] flex items-end md:items-center justify-center md:p-4"
+      className="fixed inset-0 z-[60] flex items-end md:items-center justify-center md:p-4 touch-none"
       onClick={() => dismiss()}
     >
       <motion.div
@@ -128,7 +195,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         } flex flex-col rounded-t-[32px] md:rounded-[28px] zhiwu-liquid-glass-sheet border-b-0 md:border-b-[0.5px] mb-[-36px] pb-[36px] md:mb-0 md:pb-0 overflow-hidden`}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Top Grabber Bar + Circular Close Button */}
+        {/* Top Grabber Bar */}
         <div
           className="relative shrink-0 pt-2.5 pb-2 px-5 select-none touch-none cursor-grab active:cursor-grabbing"
           onTouchStart={(e) => handleTouchStart(e, true)}
@@ -159,7 +226,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         {/* Scrollable Content */}
         <div
           ref={scrollRef}
-          className="flex-1 overflow-y-auto overscroll-y-contain px-4"
+          className="flex-1 overflow-y-auto overscroll-y-contain px-4 touch-pan-y"
           style={{ paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))' }}
           onTouchStart={(e) => handleTouchStart(e, false)}
           onTouchMove={handleTouchMove}

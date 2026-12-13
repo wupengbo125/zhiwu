@@ -136,6 +136,7 @@ export const Editor: React.FC<EditorProps> = ({
   const dirtyRef = useRef(false);
   const activeNotePathRef = useRef<string | null>(null);
   const splitDebounceRef = useRef<number | null>(null);
+  const pendingDoubleClickAnchorRef = useRef<{ snippet: string; ratio: number } | null>(null);
 
   const [isRenaming, setIsRenaming] = useState(false);
   const [draftPath, setDraftPath] = useState('');
@@ -231,9 +232,80 @@ export const Editor: React.FC<EditorProps> = ({
 
     // Auto-focus title input when a brand-new blank note is created
     if (mode === 'write' && note.content === '') {
+      pendingDoubleClickAnchorRef.current = null;
       requestAnimationFrame(() => {
         titleInputRef.current?.focus();
       });
+    } else if (mode === 'write' && pendingDoubleClickAnchorRef.current) {
+      const anchor = pendingDoubleClickAnchorRef.current;
+      pendingDoubleClickAnchorRef.current = null;
+      const snippet = anchor.snippet;
+      const ratio = anchor.ratio;
+
+      // Double-clicked on the H1 title itself
+      const norm = (str: string) =>
+        str
+          .replace(/^#+\s+/, '')
+          .replace(/^[-*+]\s+(?:\[[ xX]\]\s+)?/, '')
+          .replace(/^\d+\.\s+/, '')
+          .replace(/^>\s+/, '')
+          .replace(/[*_`~=\[\]]/g, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+
+      if (!isCode && title && snippet && norm(title) && (norm(title) === snippet || snippet.includes(norm(title)))) {
+        requestAnimationFrame(() => {
+          const tEl = titleInputRef.current;
+          if (!tEl) return;
+          tEl.focus();
+          tEl.setSelectionRange(tEl.value.length, tEl.value.length);
+        });
+      } else {
+        const lines = body.split('\n');
+        let matchedLineIdx = -1;
+
+        if (snippet) {
+          const candidates = [snippet, snippet.slice(0, 28), snippet.slice(0, 14)].filter(
+            (c) => c.length >= 2
+          );
+          for (const cand of candidates) {
+            matchedLineIdx = lines.findIndex((line) => {
+              const cleaned = norm(line);
+              return cleaned.length > 0 && (cleaned.includes(cand) || cand.includes(cleaned));
+            });
+            if (matchedLineIdx >= 0) break;
+          }
+        }
+
+        if (matchedLineIdx < 0) {
+          matchedLineIdx = Math.min(
+            lines.length - 1,
+            Math.max(0, Math.round(ratio * Math.max(0, lines.length - 1)))
+          );
+        }
+
+        let charPos = 0;
+        for (let i = 0; i < matchedLineIdx; i++) {
+          charPos += lines[i].length + 1;
+        }
+        charPos += (lines[matchedLineIdx] || '').length;
+
+        const targetLineRatio = lines.length > 1 ? matchedLineIdx / (lines.length - 1) : 0;
+
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            const el = textareaRef.current;
+            if (!el) return;
+            el.focus();
+            el.setSelectionRange(charPos, charPos);
+            const targetScroll = Math.max(
+              0,
+              Math.round(targetLineRatio * el.scrollHeight - el.clientHeight * 0.35)
+            );
+            el.scrollTop = targetScroll;
+          });
+        });
+      }
     }
     // Intentionally depend on note.path & isEditing only (NOT note.content)
     // so React never resets the DOM textarea value while typing or dictating.
@@ -1196,8 +1268,24 @@ export const Editor: React.FC<EditorProps> = ({
           <div
             ref={previewRef}
             className="flex-1 md:overflow-y-auto px-5 md:px-14 pt-[calc(env(safe-area-inset-top,0px)+68px)] md:pt-10 pb-[calc(44px+env(safe-area-inset-bottom,0px))] md:pb-16"
-            onDoubleClick={() => {
-              if (mode === 'read') onChangeMode('write');
+            onDoubleClick={(e) => {
+              if (mode !== 'read') return;
+              const target = e.target as HTMLElement | null;
+              const block = target?.closest(
+                'p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, td, th'
+              ) as HTMLElement | null;
+              const snippet = (block?.textContent || target?.textContent || '')
+                .replace(/\s+/g, ' ')
+                .trim();
+              const container = previewRef.current;
+              let ratio = 0;
+              if (container) {
+                const rect = container.getBoundingClientRect();
+                const offsetInContainer = e.clientY - rect.top + container.scrollTop;
+                ratio = Math.max(0, Math.min(1, offsetInContainer / Math.max(1, container.scrollHeight)));
+              }
+              pendingDoubleClickAnchorRef.current = { snippet, ratio };
+              onChangeMode('write');
             }}
           >
             <div className={`${widthClass} mx-auto`}>
