@@ -273,58 +273,51 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
             )}
           </div>
 
-          {/* 2. 灵宠（与外观/排版统一的简洁折叠卡 + 已开启/已隐藏切换） */}
+          {/* 2. 灵宠（极简折叠卡：右侧一个小标签点按切换已开启/已隐藏，展开直接选灵宠） */}
           <div className="rounded-[22px] bg-paper-surface border border-paper-border overflow-hidden shadow-[0_1px_4px_rgba(0,0,0,0.02)]">
-            <button
-              type="button"
-              onClick={() => setOpenGroup((cur) => (cur === 'spirit' ? null : 'spirit'))}
-              className="w-full flex items-center justify-between gap-3 px-4 min-h-[54px] text-left hover:bg-paper-sub active:bg-paper-sub transition"
-            >
-              <span className="text-[14.5px] font-semibold text-paper-ink">灵宠</span>
-              <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center justify-between gap-2 px-4 min-h-[54px]">
+              <button
+                type="button"
+                onClick={() => setOpenGroup((cur) => (cur === 'spirit' ? null : 'spirit'))}
+                className="flex-1 flex items-center justify-between gap-2 py-3 text-left min-w-0"
+              >
+                <span className="text-[14.5px] font-semibold text-paper-ink">灵宠</span>
                 <span className="text-[12.5px] text-paper-muted truncate">
-                  {spiritEnabled
-                    ? `${SPIRIT_OPTIONS.find((x) => x.key === spirit)?.label ?? '灵宠'} · 已开启`
-                    : '已隐藏'}
+                  {SPIRIT_OPTIONS.find((x) => x.key === spirit)?.label}
                 </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onChangeSpiritEnabled(!spiritEnabled)}
+                className={`px-2.5 py-1 rounded-full text-[11.5px] font-medium transition shrink-0 ${
+                  spiritEnabled
+                    ? 'bg-paper-accentSoft text-paper-ink'
+                    : 'bg-paper-sub text-paper-muted'
+                }`}
+              >
+                {spiritEnabled ? '已开启' : '已隐藏'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setOpenGroup((cur) => (cur === 'spirit' ? null : 'spirit'))}
+                aria-label="展开灵宠列表"
+                className="p-1 text-paper-muted hover:text-paper-ink shrink-0"
+              >
                 <ChevronDown
-                  className={`w-4 h-4 text-paper-muted shrink-0 transition-transform duration-200 ${
+                  className={`w-4 h-4 transition-transform duration-200 ${
                     openGroup === 'spirit' ? 'rotate-180' : ''
                   }`}
                 />
-              </div>
-            </button>
+              </button>
+            </div>
 
             {openGroup === 'spirit' && (
               <div
                 data-spirit-perch="card"
-                className="px-3.5 pb-3.5 pt-3 border-t border-paper-border space-y-3"
+                className="px-3.5 pb-3.5 pt-2.5 border-t border-paper-border"
               >
-                <div className="grid grid-cols-2 gap-1 bg-paper-sub p-1 rounded-full">
-                  <button
-                    type="button"
-                    onClick={() => onChangeSpiritEnabled(true)}
-                    className={`min-h-[34px] py-1 rounded-full text-xs transition-all ${
-                      spiritEnabled
-                        ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
-                        : 'text-paper-muted hover:text-paper-ink font-medium'
-                    }`}
-                  >
-                    已开启
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onChangeSpiritEnabled(false)}
-                    className={`min-h-[34px] py-1 rounded-full text-xs transition-all ${
-                      !spiritEnabled
-                        ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
-                        : 'text-paper-muted hover:text-paper-ink font-medium'
-                    }`}
-                  >
-                    已隐藏
-                  </button>
-                </div>
-
                 <div className="grid grid-cols-4 gap-2">
                   {SPIRIT_OPTIONS.map((opt) => {
                     const active = spirit === opt.key;
