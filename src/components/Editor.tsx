@@ -1,23 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  Bold,
   Check,
   CheckSquare,
+  ChevronLeft,
   Code,
   Columns,
   Edit3,
   Eye,
-  Heading2,
-  Highlighter,
+  Hash,
   ImagePlus,
   List,
   ListTree,
-  Menu,
   MoreHorizontal,
   PanelLeft,
-  Plus,
-  Quote,
   RefreshCw,
   Star,
 } from 'lucide-react';
@@ -48,11 +44,10 @@ interface EditorProps {
   onTogglePin: (path: string) => void;
   onChangeMode: (mode: EditorMode) => void;
   onChangeContent: (path: string, content: string) => void;
-  onCreateNote: () => void;
   onRenameNote: (oldPath: string, newPath: string) => Promise<void>;
   onDeleteNote: (path: string) => void;
   onResolveConflict: (path: string, strategy: 'keep-local' | 'use-remote' | 'save-both') => void;
-  onOpenMobileMenu: () => void;
+  onBackToLibrary: () => void;
   onOpenSettings: () => void;
   onSync: () => void;
   onToast: (msg: string) => void;
@@ -85,11 +80,10 @@ export const Editor: React.FC<EditorProps> = ({
   onTogglePin,
   onChangeMode,
   onChangeContent,
-  onCreateNote,
   onRenameNote,
   onDeleteNote,
   onResolveConflict,
-  onOpenMobileMenu,
+  onBackToLibrary,
   onOpenSettings,
   onSync,
   onToast,
@@ -97,6 +91,7 @@ export const Editor: React.FC<EditorProps> = ({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const [isRenaming, setIsRenaming] = useState(false);
   const [draftPath, setDraftPath] = useState('');
@@ -136,6 +131,30 @@ export const Editor: React.FC<EditorProps> = ({
     () => (note ? estimateReadingMinutes(note.content) : 1),
     [note?.content]
   );
+
+  // Mobile left-edge swipe right to return to 文稿 library
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (window.innerWidth >= 768) return;
+    const touch = e.touches[0];
+    if (touch && touch.clientX <= 44) {
+      swipeStartRef.current = { x: touch.clientX, y: touch.clientY };
+    } else {
+      swipeStartRef.current = null;
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!swipeStartRef.current) return;
+    const touch = e.changedTouches[0];
+    if (touch) {
+      const dx = touch.clientX - swipeStartRef.current.x;
+      const dy = touch.clientY - swipeStartRef.current.y;
+      if (dx >= 72 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        onBackToLibrary();
+      }
+    }
+    swipeStartRef.current = null;
+  };
 
   const insertSnippet = (before: string, after = '', placeholder = '') => {
     const el = textareaRef.current;
@@ -188,7 +207,9 @@ export const Editor: React.FC<EditorProps> = ({
         const prefix = `\n${taskMatch[1]}${taskMatch[2]} [ ] `;
         const next = note.content.slice(0, start) + prefix + note.content.slice(el.selectionEnd);
         onChangeContent(note.path, next);
-        requestAnimationFrame(() => el.setSelectionRange(start + prefix.length, start + prefix.length));
+        requestAnimationFrame(() =>
+          el.setSelectionRange(start + prefix.length, start + prefix.length)
+        );
         return;
       }
 
@@ -198,7 +219,9 @@ export const Editor: React.FC<EditorProps> = ({
         const prefix = `\n${bulletMatch[1]}${bulletMatch[2]} `;
         const next = note.content.slice(0, start) + prefix + note.content.slice(el.selectionEnd);
         onChangeContent(note.path, next);
-        requestAnimationFrame(() => el.setSelectionRange(start + prefix.length, start + prefix.length));
+        requestAnimationFrame(() =>
+          el.setSelectionRange(start + prefix.length, start + prefix.length)
+        );
         return;
       }
 
@@ -209,7 +232,9 @@ export const Editor: React.FC<EditorProps> = ({
         const prefix = `\n${orderedMatch[1]}${nextNum}. `;
         const next = note.content.slice(0, start) + prefix + note.content.slice(el.selectionEnd);
         onChangeContent(note.path, next);
-        requestAnimationFrame(() => el.setSelectionRange(start + prefix.length, start + prefix.length));
+        requestAnimationFrame(() =>
+          el.setSelectionRange(start + prefix.length, start + prefix.length)
+        );
         return;
       }
     }
@@ -218,7 +243,7 @@ export const Editor: React.FC<EditorProps> = ({
   const handleImageFile = async (file: File) => {
     if (!note) return;
     if (!githubConfig || !navigator.onLine) {
-      onToast('请先连接 GitHub 仓库再上传图片');
+      onToast('请先在「我的 → GitHub 同步」连接仓库后再传图');
       return;
     }
     setUploadingImage(true);
@@ -235,7 +260,7 @@ export const Editor: React.FC<EditorProps> = ({
       const assetPath = `assets/img-${stamp}.${ext}`;
       await uploadBinaryToGitHub(githubConfig, assetPath, base64);
       insertSnippet(`![](${assetPath})\n`);
-      onToast('图片已存进你的 GitHub 仓库');
+      onToast('图片已存进仓库');
     } catch (err) {
       onToast(err instanceof Error ? `图片上传失败：${err.message}` : '图片上传失败');
     } finally {
@@ -339,7 +364,7 @@ export const Editor: React.FC<EditorProps> = ({
         : 'text-[16.5px]';
 
   const syncBadgeLabel = !githubConfig
-    ? '本地笔记'
+    ? '本地'
     : isSyncing
       ? '同步中'
       : note?.status === 'dirty' || note?.status === 'local-only'
@@ -349,49 +374,43 @@ export const Editor: React.FC<EditorProps> = ({
   if (!note) {
     return (
       <div className="flex-1 flex flex-col min-h-[100dvh] md:h-full min-w-0">
-        <header className="md:hidden fixed top-0 left-0 right-0 z-40 zhiwu-mobile-header">
-          <div className="px-4 pb-2.5 flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={onOpenMobileMenu}
-                className="w-10 h-10 -ml-2 flex items-center justify-center rounded-xl text-paper-ink active:bg-paper-sub"
-                aria-label="打开目录"
-              >
-                <Menu className="w-5 h-5" />
-              </button>
-              <span className="font-bold text-sm tracking-wide">纸坞</span>
-            </div>
-            <button
-              type="button"
-              onClick={onCreateNote}
-              className="btn-primary h-9 px-3.5 text-xs font-semibold flex items-center gap-1"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>新建</span>
-            </button>
-          </div>
-        </header>
         <div className="flex-1 flex flex-col items-center justify-center text-paper-muted text-sm px-6 text-center gap-3">
-          <img src="/icons/icon-192.png?v=3" alt="纸坞" className="w-14 h-14 rounded-2xl opacity-90 shadow-md" />
-          <p>选择一篇笔记，或写下崭新的一页</p>
+          <img
+            src="/icons/icon-192.png?v=3"
+            alt="纸坞"
+            className="w-14 h-14 rounded-2xl opacity-90 shadow-md"
+          />
+          <p>选择一篇笔记，或新建一页开始写</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="flex-1 flex flex-col min-h-[100dvh] md:h-full min-w-0">
+    <div
+      className="flex-1 flex flex-col min-h-[100dvh] md:h-full min-w-0"
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+    >
       {/* ====================================================================
-          MOBILE FIXED SOLID TOP BAR (100% Opaque — Zero Duplicate Actions!)
-          Read Mode: Title + Sync/More (Directory & Write live ONLY in bottom dock)
-          Write Mode: Title + Done + More
+          MOBILE LAYER-2 TOP BAR (100% Solid Opaque — Zero Blur, Zero Duplicate)
+          Left: < 文稿  |  Center: Title  |  Right: 编辑/完成 + ···
           ==================================================================== */}
       <header className="md:hidden fixed top-0 left-0 right-0 z-40 zhiwu-mobile-header">
-        <div className="px-4 pb-2.5 flex items-center justify-between gap-2 min-h-[44px]">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
+        <div className="px-3 pb-2.5 flex items-center justify-between gap-2 min-h-[44px]">
+          <button
+            type="button"
+            onClick={onBackToLibrary}
+            className="h-10 pl-1 pr-2 -ml-1 flex items-center gap-0.5 rounded-xl text-paper-ink active:bg-paper-sub shrink-0"
+            aria-label="返回文稿列表"
+          >
+            <ChevronLeft className="w-5 h-5" />
+            <span className="text-[14px] font-medium">文稿</span>
+          </button>
+
+          <div className="flex-1 min-w-0 flex items-center justify-center">
             {isRenaming ? (
-              <div className="flex items-center gap-1.5 flex-1 min-w-0">
+              <div className="flex items-center gap-1 w-full">
                 <input
                   type="text"
                   autoFocus
@@ -418,12 +437,12 @@ export const Editor: React.FC<EditorProps> = ({
               <button
                 type="button"
                 onClick={startRename}
-                className="text-left min-w-0 truncate py-1 flex items-center gap-1.5"
+                className="min-w-0 truncate py-1 px-1 flex items-center gap-1"
               >
-                <span className="text-[15px] font-semibold truncate text-paper-ink">
+                <span className="text-[14.5px] font-semibold truncate text-paper-ink">
                   {getNoteDisplayTitle(note.path)}
                 </span>
-                {isPinned && <Star className="w-3.5 h-3.5 text-paper-accent fill-current shrink-0" />}
+                {isPinned && <Star className="w-3 h-3 text-paper-accent fill-current shrink-0" />}
               </button>
             )}
           </div>
@@ -433,29 +452,26 @@ export const Editor: React.FC<EditorProps> = ({
               <button
                 type="button"
                 onClick={() => onChangeMode('read')}
-                className="btn-primary h-9 px-3.5 text-xs font-semibold flex items-center gap-1"
+                className="btn-primary h-9 px-3 text-xs font-semibold flex items-center gap-1"
               >
                 <Check className="w-3.5 h-3.5" />
                 <span>完成</span>
               </button>
             ) : (
-              githubConfig && (
-                <button
-                  type="button"
-                  onClick={onSync}
-                  disabled={isSyncing}
-                  className="w-10 h-10 flex items-center justify-center rounded-xl text-paper-muted active:bg-paper-sub"
-                  aria-label="同步"
-                >
-                  <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin text-paper-accent' : ''}`} />
-                </button>
-              )
+              <button
+                type="button"
+                onClick={() => onChangeMode('write')}
+                className="h-9 px-3 rounded-xl bg-paper-sub text-paper-ink text-xs font-semibold flex items-center gap-1 active:opacity-80"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>编辑</span>
+              </button>
             )}
 
             <button
               type="button"
               onClick={() => setActionSheetOpen(true)}
-              className="w-10 h-10 -mr-1.5 flex items-center justify-center rounded-xl text-paper-muted active:bg-paper-sub"
+              className="w-9 h-9 -mr-1 flex items-center justify-center rounded-xl text-paper-muted active:bg-paper-sub"
               aria-label="更多操作"
             >
               <MoreHorizontal className="w-5 h-5" />
@@ -465,7 +481,7 @@ export const Editor: React.FC<EditorProps> = ({
       </header>
 
       {/* ====================================================================
-          DESKTOP TOP BAR (Calm, Restrained, Zero Destructive Clutter)
+          DESKTOP TOP BAR
           ==================================================================== */}
       <header className="hidden md:flex items-center justify-between gap-3 px-6 h-[52px] border-b border-paper-border shrink-0 bg-paper-bg">
         <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -477,7 +493,7 @@ export const Editor: React.FC<EditorProps> = ({
                 ? 'text-paper-muted hover:text-paper-ink hover:bg-paper-sub'
                 : 'text-paper-accent bg-paper-accentSoft'
             }`}
-            title={showDesktopSidebar ? '收起侧栏进入专注模式' : '展开侧栏'}
+            title={showDesktopSidebar ? '收起侧栏' : '展开侧栏'}
           >
             <PanelLeft className="w-4 h-4" />
           </button>
@@ -549,7 +565,7 @@ export const Editor: React.FC<EditorProps> = ({
               }`}
             >
               <Edit3 className="w-3.5 h-3.5" />
-              <span>写作</span>
+              <span>编辑</span>
             </button>
             <button
               type="button"
@@ -616,10 +632,7 @@ export const Editor: React.FC<EditorProps> = ({
 
       {/* Conflict Resolution Banner */}
       {note.status === 'conflict' && (
-        <div
-          className="bg-amber-500/15 border-b border-amber-500/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
-          style={{ marginTop: 'calc(env(safe-area-inset-top, 0px) + 56px)' }}
-        >
+        <div className="bg-amber-500/15 border-b border-amber-500/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs mt-[calc(env(safe-area-inset-top,0px)+56px)] md:mt-0">
           <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>这篇笔记在另一台设备也被改过，两边内容都已保留：</span>
@@ -630,14 +643,14 @@ export const Editor: React.FC<EditorProps> = ({
               onClick={() => onResolveConflict(note.path, 'keep-local')}
               className="btn-primary px-2.5 py-1 font-medium"
             >
-              保留当前版本
+              保留当前
             </button>
             <button
               type="button"
               onClick={() => onResolveConflict(note.path, 'use-remote')}
               className="btn-ghost px-2.5 py-1 font-medium"
             >
-              采用云端版本
+              采用云端
             </button>
             <button
               type="button"
@@ -667,7 +680,7 @@ export const Editor: React.FC<EditorProps> = ({
               onChange={(e) => onChangeContent(note.path, e.target.value)}
               onKeyDown={handleTextareaKeyDown}
               onPaste={handlePaste}
-              placeholder="从这里开始写，整张纸都是你的（支持直接粘贴截图）..."
+              placeholder="支持 Markdown（#、-、- [ ]、代码块、直接粘贴截图）..."
               spellCheck={false}
               className={`flex-1 w-full resize-none bg-transparent text-paper-ink px-5 md:px-12 pt-[calc(env(safe-area-inset-top,0px)+72px)] md:pt-10 pb-24 md:pb-12 leading-[1.9] focus:outline-none ${widthClass} mx-auto ${fontClass} ${editorTextSize}`}
             />
@@ -684,7 +697,7 @@ export const Editor: React.FC<EditorProps> = ({
               }}
             />
 
-            {/* Format Dock (Fixed Solid on Mobile, Static on Desktop) */}
+            {/* Minimal Markdown Helper Bar: ONLY # | - | 待办 | 代码块 | 图片 */}
             <div
               className="fixed bottom-0 left-0 right-0 z-30 md:static flex items-center justify-between gap-2 px-3 md:px-6 py-2 border-t border-paper-border shrink-0"
               style={{
@@ -692,87 +705,52 @@ export const Editor: React.FC<EditorProps> = ({
                 paddingBottom: 'max(8px, env(safe-area-inset-bottom, 0px))',
               }}
             >
-              <div className="flex items-center gap-0.5 overflow-x-auto no-scrollbar">
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => insertSnippet('## ', '', '小标题')}
-                  className="w-10 h-10 md:w-8 md:h-8 flex items-center justify-center rounded-lg text-paper-muted hover:text-paper-ink hover:bg-paper-sub shrink-0"
-                  title="标题"
+                  onClick={() => insertSnippet('## ', '', '标题')}
+                  className="h-10 md:h-8 px-3 rounded-lg flex items-center gap-1 text-xs font-medium text-paper-muted hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub"
+                  title="标题 (#)"
                 >
-                  <Heading2 className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => insertSnippet('**', '**', '加粗')}
-                  className="w-10 h-10 md:w-8 md:h-8 flex items-center justify-center rounded-lg text-paper-muted hover:text-paper-ink hover:bg-paper-sub shrink-0"
-                  title="加粗"
-                >
-                  <Bold className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => insertSnippet('==', '==', '重点')}
-                  className="w-10 h-10 md:w-8 md:h-8 flex items-center justify-center rounded-lg text-paper-muted hover:text-paper-ink hover:bg-paper-sub shrink-0"
-                  title="高亮"
-                >
-                  <Highlighter className="w-4 h-4" />
+                  <Hash className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">标题</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => insertSnippet('- ', '', '列表项')}
-                  className="w-10 h-10 md:w-8 md:h-8 flex items-center justify-center rounded-lg text-paper-muted hover:text-paper-ink hover:bg-paper-sub shrink-0"
-                  title="列表"
+                  className="h-10 md:h-8 px-3 rounded-lg flex items-center gap-1 text-xs font-medium text-paper-muted hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub"
+                  title="列表 (-)"
                 >
-                  <List className="w-4 h-4" />
+                  <List className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">列表</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => insertSnippet('- [ ] ', '', '待办事项')}
-                  className="w-10 h-10 md:w-8 md:h-8 flex items-center justify-center rounded-lg text-paper-muted hover:text-paper-ink hover:bg-paper-sub shrink-0"
-                  title="待办清单"
+                  className="h-10 md:h-8 px-3 rounded-lg flex items-center gap-1 text-xs font-medium text-paper-muted hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub"
+                  title="待办 (- [ ])"
                 >
-                  <CheckSquare className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => insertSnippet('> ', '', '引用')}
-                  className="w-10 h-10 md:w-8 md:h-8 flex items-center justify-center rounded-lg text-paper-muted hover:text-paper-ink hover:bg-paper-sub shrink-0"
-                  title="引用"
-                >
-                  <Quote className="w-4 h-4" />
+                  <CheckSquare className="w-3.5 h-3.5" />
+                  <span>待办</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => insertSnippet('```\n', '\n```', '代码')}
-                  className="w-10 h-10 md:w-8 md:h-8 flex items-center justify-center rounded-lg text-paper-muted hover:text-paper-ink hover:bg-paper-sub shrink-0"
+                  className="h-10 md:h-8 px-3 rounded-lg flex items-center gap-1 text-xs font-medium text-paper-muted hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub"
                   title="代码块"
                 >
-                  <Code className="w-4 h-4" />
+                  <Code className="w-3.5 h-3.5" />
+                  <span>代码</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => imageInputRef.current?.click()}
                   disabled={uploadingImage}
-                  className="w-10 h-10 md:w-8 md:h-8 flex items-center justify-center rounded-lg text-paper-muted hover:text-paper-ink hover:bg-paper-sub disabled:opacity-40 shrink-0"
+                  className="h-10 md:h-8 px-3 rounded-lg flex items-center gap-1 text-xs font-medium text-paper-muted hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub disabled:opacity-40"
                   title="插入图片"
                 >
-                  <ImagePlus className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const now = new Date();
-                    const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
-                      2,
-                      '0'
-                    )}-${String(now.getDate()).padStart(2, '0')} ${String(
-                      now.getHours()
-                    ).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-                    insertSnippet(stamp);
-                  }}
-                  className="px-2.5 h-9 md:h-8 rounded-lg text-xs text-paper-muted hover:text-paper-ink hover:bg-paper-sub shrink-0"
-                >
-                  时间
+                  <ImagePlus className="w-3.5 h-3.5" />
+                  <span>图片</span>
                 </button>
               </div>
               <span className="hidden sm:inline text-[11px] text-paper-muted shrink-0 tabular-nums">
@@ -782,21 +760,20 @@ export const Editor: React.FC<EditorProps> = ({
           </div>
         )}
 
-        {/* READ / PREVIEW PANE */}
+        {/* READ / PREVIEW PANE (No Bottom Dock on Mobile!) */}
         {(mode === 'read' || mode === 'split') && (
           <div
             ref={previewRef}
-            className="flex-1 md:overflow-y-auto px-5 md:px-12 pt-[calc(env(safe-area-inset-top,0px)+74px)] md:pt-10 pb-[calc(104px+env(safe-area-inset-bottom,0px))] md:pb-16"
+            className="flex-1 md:overflow-y-auto px-5 md:px-12 pt-[calc(env(safe-area-inset-top,0px)+72px)] md:pt-10 pb-[calc(40px+env(safe-area-inset-bottom,0px))] md:pb-16"
             onDoubleClick={() => {
               if (mode === 'read') onChangeMode('write');
             }}
           >
             <div className={`${widthClass} mx-auto`}>
-              {/* Whisper-quiet editorial metadata eyebrow */}
               <div className="flex items-center gap-2 text-[11.5px] text-paper-muted mb-5 tabular-nums">
                 <span>{wordCount} 字</span>
                 <span className="opacity-40">·</span>
-                <span>约 {readingMinutes} 分钟阅读</span>
+                <span>约 {readingMinutes} 分钟</span>
                 <span className="opacity-40">·</span>
                 <span className="inline-flex items-center gap-1">
                   <span
@@ -822,46 +799,7 @@ export const Editor: React.FC<EditorProps> = ({
         )}
       </div>
 
-      {/* ====================================================================
-          MOBILE FLOATING BOTTOM DOCK (Read Mode — Host System Signature Craft)
-          ==================================================================== */}
-      {mode === 'read' && (
-        <nav
-          className="md:hidden fixed bottom-0 left-1/2 -translate-x-1/2 z-30 w-full max-w-[420px] px-4 pointer-events-none"
-          style={{ paddingBottom: 'max(14px, env(safe-area-inset-bottom, 0px))' }}
-        >
-          <div className="zhiwu-mobile-dock pointer-events-auto grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl">
-            <button
-              type="button"
-              onClick={onOpenMobileMenu}
-              className="min-h-[44px] rounded-xl flex items-center justify-center gap-1.5 text-[13px] font-medium text-paper-ink active:bg-paper-sub transition"
-            >
-              <Menu className="w-4 h-4 text-paper-muted" />
-              <span>目录</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onCreateNote}
-              className="btn-primary min-h-[44px] flex items-center justify-center gap-1 text-[13px] font-bold"
-            >
-              <Plus className="w-4 h-4" />
-              <span>记一笔</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onChangeMode('write')}
-              className="min-h-[44px] rounded-xl flex items-center justify-center gap-1.5 text-[13px] font-medium text-paper-ink active:bg-paper-sub transition"
-            >
-              <Edit3 className="w-4 h-4 text-paper-muted" />
-              <span>写作</span>
-            </button>
-          </div>
-        </nav>
-      )}
-
-      {/* Action Sheet (Mobile Bottom Sheet / Desktop Modal Menu) */}
+      {/* Action Sheet */}
       {actionSheetOpen && (
         <ActionSheet
           title={getNoteDisplayTitle(note.path)}

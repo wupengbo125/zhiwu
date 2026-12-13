@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FileText, Plus, User } from 'lucide-react';
 import type { GitHubConfig, NoteRecord } from './types';
 import {
   clearAllNotes,
@@ -17,9 +18,10 @@ import {
   type ThemeMode,
   type TypographyPrefs,
 } from './lib/themes';
+import { getSpiritOption, type SpiritKey } from './lib/spirits';
 import { Sidebar } from './components/Sidebar';
 import { Editor, type EditorMode } from './components/Editor';
-import { SettingsModal } from './components/SettingsModal';
+import { SettingsContent, SettingsModal } from './components/SettingsModal';
 import { CommandPalette } from './components/CommandPalette';
 import { TocPanel } from './components/TocPanel';
 
@@ -29,25 +31,22 @@ const SKIN_KEY = 'zhiwu_skin_v2';
 const TYPO_KEY = 'zhiwu_typo_v1';
 const PINNED_KEY = 'zhiwu_pinned_paths_v1';
 const LAST_OPEN_KEY = 'zhiwu_last_open_path_v1';
+const SPIRIT_KEY = 'zhiwu_spirit_v1';
+const SPIRIT_VISIBLE_KEY = 'zhiwu_spirit_visible_v1';
+
+type MobileScreen = 'library' | 'note' | 'me';
 
 const WELCOME_NOTE: NoteRecord = {
   path: '欢迎来到纸坞.md',
   content: `# 欢迎来到纸坞
 
-一张干净的纸，把想法稳稳停靠在自己的 GitHub 仓库里。
+一张安静的纸，把 Markdown 笔记存进自己的 GitHub 仓库。
 
-## 为什么做纸坞
-- **告别块状割裂**：回归一整页的流畅读写，随便选中、整段复制，没有多余控件打扰。
-- **电脑 + 手机双端离线**：笔记存在设备本地，断网秒开照常写，只增量同步改动过的文件。
-- **两套免费皮肤 + 日夜模式**：点左下角齿轮，随时切换经典莫兰迪与氛围感皮肤。
-
-## 顺手的小技巧
-- [ ] 点击左下角「连接 GitHub 同步」，填上 \`wupengbo125/zhiwu-notes\` 和 Token
-- [ ] 电脑端按 \`⌘K\` / \`Ctrl+K\` 秒搜任意笔记，按 \`⌘S\` / \`Ctrl+S\` 立即同步
-- [ ] 写作时直接粘贴截图，自动存进你的 GitHub 仓库 \`assets/\` 目录
-- [ ] 阅读模式下，上面这些待办方框可以直接点选打勾
-
-> 想要清爽写作？点左上角图标收起侧栏，立刻进入专注模式。
+## 常用操作
+- [ ] 在「我的 → GitHub 同步」填入 \`wupengbo125/zhiwu-notes\` 和 Token
+- [ ] 电脑端按 \`⌘K\` / \`Ctrl+K\` 快速搜索，按 \`⌘S\` / \`Ctrl+S\` 立即同步
+- [ ] 编辑时支持直接粘贴截图，自动存到仓库 \`assets/\` 目录
+- [ ] 阅读模式下可直接点击上方待办方框打勾
 `,
   updatedAt: Date.now(),
   status: 'local-only',
@@ -81,6 +80,17 @@ function loadSkin(): SkinKey {
   return getSkinOption(saved || 'cinnabar').key;
 }
 
+function loadSpirit(): SpiritKey {
+  const saved = localStorage.getItem(SPIRIT_KEY);
+  return getSpiritOption(saved || 'mycat').key;
+}
+
+function loadSpiritVisible(): boolean {
+  const saved = localStorage.getItem(SPIRIT_VISIBLE_KEY);
+  if (saved === '0') return false;
+  return true;
+}
+
 function loadTypography(): TypographyPrefs {
   try {
     const raw = localStorage.getItem(TYPO_KEY);
@@ -105,10 +115,14 @@ export default function App() {
   const [notes, setNotes] = useState<NoteRecord[]>([]);
   const [activePath, setActivePath] = useState<string | null>(null);
   const [mode, setMode] = useState<EditorMode>('read');
+  const [mobileScreen, setMobileScreen] = useState<MobileScreen>('library');
+
   const [config, setConfig] = useState<GitHubConfig | null>(() => loadConfig());
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => loadThemeMode());
   const [skin, setSkin] = useState<SkinKey>(() => loadSkin());
   const [typography, setTypography] = useState<TypographyPrefs>(() => loadTypography());
+  const [spirit, setSpirit] = useState<SpiritKey>(() => loadSpirit());
+  const [spiritVisible, setSpiritVisible] = useState<boolean>(() => loadSpiritVisible());
   const [pinnedPaths, setPinnedPaths] = useState<Set<string>>(() => loadPinned());
 
   const [isSyncing, setIsSyncing] = useState(false);
@@ -118,7 +132,6 @@ export default function App() {
 
   const [showDesktopSidebar, setShowDesktopSidebar] = useState(true);
   const [showToc, setShowToc] = useState(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -173,6 +186,14 @@ export default function App() {
   }, [typography]);
 
   useEffect(() => {
+    localStorage.setItem(SPIRIT_KEY, spirit);
+  }, [spirit]);
+
+  useEffect(() => {
+    localStorage.setItem(SPIRIT_VISIBLE_KEY, spiritVisible ? '1' : '0');
+  }, [spiritVisible]);
+
+  useEffect(() => {
     const handler = (e: Event) => {
       e.preventDefault();
       setInstallPrompt(e as BeforeInstallPromptEvent);
@@ -214,7 +235,7 @@ export default function App() {
       const cfg = overrideConfig ?? config;
       if (!cfg || syncingRef.current) return;
       if (!navigator.onLine) {
-        if (!silent) showToast('当前离线，改动已安全存在本地');
+        if (!silent) showToast('当前离线，改动已存在本地');
         return;
       }
 
@@ -303,6 +324,7 @@ export default function App() {
     localStorage.setItem(LAST_OPEN_KEY, path);
     if (window.innerWidth < 768) {
       setMode('read');
+      setMobileScreen('note');
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     }
   };
@@ -328,7 +350,8 @@ export default function App() {
     await reloadFromDB(candidate);
     localStorage.setItem(LAST_OPEN_KEY, candidate);
     setMode('write');
-    setMobileMenuOpen(false);
+    setMobileScreen('note');
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     scheduleAutoSync();
   };
 
@@ -425,6 +448,7 @@ export default function App() {
       localStorage.setItem(PINNED_KEY, JSON.stringify([...next]));
     }
     await reloadFromDB(null);
+    setMobileScreen('library');
     showToast('已删除笔记');
     scheduleAutoSync();
   };
@@ -554,7 +578,9 @@ export default function App() {
 
   return (
     <div className="min-h-[100dvh] md:h-[100dvh] md:overflow-hidden flex w-full zhiwu-backdrop text-paper-ink">
-      {/* Desktop Sidebar */}
+      {/* ====================================================================
+          DESKTOP WORKSPACE (md and up)
+          ==================================================================== */}
       {showDesktopSidebar && (
         <div className="hidden md:block w-64 lg:w-72 shrink-0 h-full">
           <Sidebar
@@ -566,6 +592,8 @@ export default function App() {
             syncStatusText={syncStatusText}
             lastSyncedAt={lastSyncedAt}
             isOnline={isOnline}
+            spirit={spirit}
+            spiritVisible={spiritVisible}
             onSelectNote={handleSelectNote}
             onCreateNote={handleCreateNote}
             onCreateFolder={handleCreateFolder}
@@ -576,68 +604,107 @@ export default function App() {
         </div>
       )}
 
-      {/* Mobile Drawer Sidebar */}
-      {mobileMenuOpen && (
-        <div
-          className="fixed inset-0 z-50 md:hidden flex"
-          onClick={() => setMobileMenuOpen(false)}
-        >
-          <div className="fixed inset-0 bg-black/45" />
-          <div
-            className="relative z-10 w-[82vw] max-w-[310px] h-full shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <Sidebar
-              notes={notes}
-              activePath={activePath}
-              pinnedPaths={pinnedPaths}
+      {/* ====================================================================
+          MOBILE LAYER-1: 文稿主页 (library)
+          ==================================================================== */}
+      {mobileScreen === 'library' && (
+        <div className="md:hidden flex-1 flex w-full">
+          <Sidebar
+            notes={notes}
+            activePath={activePath}
+            pinnedPaths={pinnedPaths}
+            config={config}
+            isSyncing={isSyncing}
+            syncStatusText={syncStatusText}
+            lastSyncedAt={lastSyncedAt}
+            isOnline={isOnline}
+            spirit={spirit}
+            spiritVisible={spiritVisible}
+            isMobileHome
+            onSelectNote={handleSelectNote}
+            onCreateNote={handleCreateNote}
+            onCreateFolder={handleCreateFolder}
+            onOpenCommandPalette={() => setPaletteOpen(true)}
+            onSync={() => runSync(undefined, false)}
+            onOpenSettings={() => setMobileScreen('me')}
+          />
+        </div>
+      )}
+
+      {/* ====================================================================
+          MOBILE LAYER-1: 我的页面 (me)
+          ==================================================================== */}
+      {mobileScreen === 'me' && (
+        <div className="md:hidden flex-1 flex flex-col min-h-[100dvh] w-full">
+          <header className="fixed top-0 left-0 right-0 z-40 zhiwu-mobile-header">
+            <div className="px-4 pb-2.5 flex items-center justify-between min-h-[44px]">
+              <h1 className="font-bold text-[16px] tracking-[0.04em] text-paper-ink">我的</h1>
+              <span className="text-[11px] text-paper-muted">
+                {config ? config.repo : '本地离线模式'}
+              </span>
+            </div>
+          </header>
+          <div className="flex-1 px-4 pt-[calc(env(safe-area-inset-top,0px)+66px)] pb-[calc(108px+env(safe-area-inset-bottom,0px))]">
+            <SettingsContent
               config={config}
-              isSyncing={isSyncing}
-              syncStatusText={syncStatusText}
-              lastSyncedAt={lastSyncedAt}
-              isOnline={isOnline}
-              onSelectNote={handleSelectNote}
-              onCreateNote={handleCreateNote}
-              onCreateFolder={handleCreateFolder}
-              onOpenCommandPalette={() => {
-                setMobileMenuOpen(false);
-                setPaletteOpen(true);
-              }}
-              onSync={() => runSync(undefined, false)}
-              onOpenSettings={() => {
-                setMobileMenuOpen(false);
-                setSettingsOpen(true);
-              }}
-              onCloseMobile={() => setMobileMenuOpen(false)}
+              themeMode={themeMode}
+              skin={skin}
+              typography={typography}
+              spirit={spirit}
+              spiritVisible={spiritVisible}
+              canInstallPwa={!!installPrompt}
+              onChangeThemeMode={setThemeMode}
+              onChangeSkin={setSkin}
+              onChangeTypography={setTypography}
+              onChangeSpirit={setSpirit}
+              onToggleSpiritVisible={setSpiritVisible}
+              onInstallPwa={handleInstallPwa}
+              onSaveConfig={handleSaveConfig}
+              onDisconnect={handleDisconnect}
+              onClearCache={handleClearCache}
             />
           </div>
         </div>
       )}
 
-      {/* Main Editor */}
-      <Editor
-        note={activeNote}
-        mode={mode}
-        isPinned={!!(activeNote && pinnedPaths.has(activeNote.path))}
-        isSyncing={isSyncing}
-        showDesktopSidebar={showDesktopSidebar}
-        showToc={showToc}
-        typography={typography}
-        githubConfig={config}
-        onToggleDesktopSidebar={() => setShowDesktopSidebar((v) => !v)}
-        onToggleToc={() => setShowToc((v) => !v)}
-        onTogglePin={handleTogglePin}
-        onChangeMode={setMode}
-        onChangeContent={handleChangeContent}
-        onCreateNote={() => handleCreateNote()}
-        onRenameNote={handleRenameNote}
-        onDeleteNote={handleDeleteNote}
-        onResolveConflict={handleResolveConflict}
-        onOpenMobileMenu={() => setMobileMenuOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onSync={() => runSync(undefined, false)}
-        onToast={showToast}
-      />
+      {/* ====================================================================
+          MAIN EDITOR (Always shown on Desktop; shown on Mobile ONLY in 'note')
+          ==================================================================== */}
+      <div className={`${mobileScreen === 'note' ? 'flex' : 'hidden md:flex'} flex-1 min-w-0`}>
+        <Editor
+          note={activeNote}
+          mode={mode}
+          isPinned={!!(activeNote && pinnedPaths.has(activeNote.path))}
+          isSyncing={isSyncing}
+          showDesktopSidebar={showDesktopSidebar}
+          showToc={showToc}
+          typography={typography}
+          githubConfig={config}
+          onToggleDesktopSidebar={() => setShowDesktopSidebar((v) => !v)}
+          onToggleToc={() => setShowToc((v) => !v)}
+          onTogglePin={handleTogglePin}
+          onChangeMode={setMode}
+          onChangeContent={handleChangeContent}
+          onRenameNote={handleRenameNote}
+          onDeleteNote={handleDeleteNote}
+          onResolveConflict={handleResolveConflict}
+          onBackToLibrary={() => {
+            setMode('read');
+            setMobileScreen('library');
+            window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+          }}
+          onOpenSettings={() => {
+            if (window.innerWidth < 768) {
+              setMobileScreen('me');
+              window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+            } else {
+              setSettingsOpen(true);
+            }
+          }}
+          onSync={() => runSync(undefined, false)}
+          onToast={showToast}
+        />
+      </div>
 
       {/* Desktop Right-side TOC Outline */}
       {showToc && activeNote && (
@@ -648,6 +715,60 @@ export default function App() {
             onClose={() => setShowToc(false)}
           />
         </div>
+      )}
+
+      {/* ====================================================================
+          MOBILE LAYER-1 FLOATING 3-KEY DOCK (Hidden in Note Screen!)
+          文稿  |  +  |  我的
+          ==================================================================== */}
+      {mobileScreen !== 'note' && (
+        <nav
+          className="md:hidden fixed bottom-0 left-1/2 -translate-x-1/2 z-40 w-full max-w-[380px] px-4 pointer-events-none"
+          style={{ paddingBottom: 'max(14px, env(safe-area-inset-bottom, 0px))' }}
+        >
+          <div className="zhiwu-mobile-dock pointer-events-auto grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileScreen('library');
+                window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+              }}
+              className={`min-h-[44px] rounded-xl flex items-center justify-center gap-1.5 text-[13px] transition ${
+                mobileScreen === 'library'
+                  ? 'bg-paper-sub text-paper-ink font-semibold'
+                  : 'text-paper-muted font-medium active:bg-paper-sub'
+              }`}
+            >
+              <FileText className="w-4 h-4" />
+              <span>文稿</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleCreateNote()}
+              className="btn-primary min-h-[44px] flex items-center justify-center"
+              aria-label="新建笔记"
+            >
+              <Plus className="w-5 h-5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMobileScreen('me');
+                window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+              }}
+              className={`min-h-[44px] rounded-xl flex items-center justify-center gap-1.5 text-[13px] transition ${
+                mobileScreen === 'me'
+                  ? 'bg-paper-sub text-paper-ink font-semibold'
+                  : 'text-paper-muted font-medium active:bg-paper-sub'
+              }`}
+            >
+              <User className="w-4 h-4" />
+              <span>我的</span>
+            </button>
+          </div>
+        </nav>
       )}
 
       {/* Quick Search Palette (Cmd/Ctrl + K) */}
@@ -661,17 +782,21 @@ export default function App() {
         />
       )}
 
-      {/* Settings & Skins Modal */}
+      {/* Desktop Settings Modal */}
       {settingsOpen && (
         <SettingsModal
           config={config}
           themeMode={themeMode}
           skin={skin}
           typography={typography}
+          spirit={spirit}
+          spiritVisible={spiritVisible}
           canInstallPwa={!!installPrompt}
           onChangeThemeMode={setThemeMode}
           onChangeSkin={setSkin}
           onChangeTypography={setTypography}
+          onChangeSpirit={setSpirit}
+          onToggleSpiritVisible={setSpiritVisible}
           onInstallPwa={handleInstallPwa}
           onSaveConfig={handleSaveConfig}
           onDisconnect={handleDisconnect}

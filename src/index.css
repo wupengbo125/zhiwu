@@ -128,7 +128,7 @@ html[data-mode="dark"][data-skin="mauve"] {
 }
 
 /* ==========================================================================
-   3. 氛围感高级皮肤（4 套，全免费：柔和氛围画布 + 实底顶栏防虚化）
+   3. 氛围感高级皮肤（4 套：柔和氛围画布 + 实底顶栏防虚化）
    ========================================================================== */
 html[data-mode="light"][data-skin="sakura"] {
   --paper-bg: #F9F2F5;
@@ -276,7 +276,7 @@ body {
   background-attachment: fixed;
 }
 
-/* 移动端固定实底顶栏（完全复刻大发财防 iOS 26 顶栏虚化方案） */
+/* 移动端固定实底顶栏（100% 不透明实底，防止 iOS 26 顶栏虚化） */
 .zhiwu-mobile-header {
   background-color: var(--paper-bg-solid);
   border-bottom: 1px solid var(--paper-border);
