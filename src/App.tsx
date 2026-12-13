@@ -157,10 +157,9 @@ export default function App() {
     loadStringArray(PINNED_FOLDERS_KEY)
   );
 
-  // Layer 2: Permanently-mounted 86vw 1:1 interactive Framer Motion spring drawer
-  // 右侧留出 14% 笔记暗遮罩区，随时点一下或左滑一下都能立刻顺滑回到笔记，绝不卡死
+  // Layer 2: Permanently-mounted full-width 1:1 interactive Framer Motion spring drawer
   const calcDrawerWidth = () =>
-    typeof window !== 'undefined' ? Math.min(360, Math.round(window.innerWidth * 0.86)) : 335;
+    typeof window !== 'undefined' ? window.innerWidth : 390;
   const [drawerWidth, setDrawerWidth] = useState<number>(calcDrawerWidth);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const drawerX = useMotionValue(-calcDrawerWidth());
@@ -198,7 +197,7 @@ export default function App() {
 
   const closeMobileDrawer = useCallback(
     (velocity = 0) => {
-      closeMobileDrawer();
+      setMobileDrawerOpen(false);
       animate(drawerX, -drawerWidth, {
         type: 'spring',
         stiffness: 400,
@@ -312,13 +311,13 @@ export default function App() {
     const vx = computeEdgeVelocity(g.samples);
     if (g.dir === 'open') {
       // 轻拉超过 52px 或轻甩即可自动滑完剩余距离
-      if (cur > -drawerWidth + 52 || vx > 220) {
+      if (cur > -drawerWidth + 40 || vx > 180) {
         openMobileDrawer(vx);
       } else {
         closeMobileDrawer(vx);
       }
     } else {
-      if (cur < -52 || vx < -220) {
+      if (cur < -40 || vx < -180) {
         closeMobileDrawer(vx);
       } else {
         openMobileDrawer(vx);
