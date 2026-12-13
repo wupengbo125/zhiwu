@@ -346,11 +346,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (subFolderMode === 'child') {
       setCollapsed((prev) => ({
         ...prev,
-        [creatingFolderParent.path]: false,
-        [fullPath]: false,
+        [collapseKey(creatingFolderParent.path)]: false,
+        [collapseKey(fullPath)]: false,
       }));
     } else {
-      setCollapsed((prev) => ({ ...prev, [fullPath]: false }));
+      setCollapsed((prev) => ({ ...prev, [collapseKey(fullPath)]: false }));
     }
     setCreatingFolderParent(null);
     setSubFolderInput('');

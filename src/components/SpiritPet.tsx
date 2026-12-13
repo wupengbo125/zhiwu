@@ -577,7 +577,24 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
     let raf = 0;
     let last = performance.now();
 
+    let lastRendered = {
+      x: Number.NaN,
+      y: Number.NaN,
+      facing: 0,
+      tilt: Number.NaN,
+      row: -1,
+      frame: -1,
+      shadowScale: Number.NaN,
+      shadowOpacity: Number.NaN,
+    };
+    let anchorCheckAcc = 0;
+
     const step = (now: number) => {
+      if (document.hidden) {
+        last = now;
+        raf = 0;
+        return;
+      }
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const s = simRef.current;
@@ -733,13 +750,17 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
           }
         }
       } else {
-        const live = computeAnchorCoords(s.anchorEl, s.anchorRatio, petSize, s.anchorFrame);
-        if (live) {
-          s.x = live.x;
-          s.y = live.y;
-        } else {
-          const next = chooseNextPerch(false, false);
-          if (next) startRouteToPerch(next);
+        anchorCheckAcc += dt;
+        if (anchorCheckAcc >= 0.25) {
+          anchorCheckAcc = 0;
+          const live = computeAnchorCoords(s.anchorEl, s.anchorRatio, petSize, s.anchorFrame);
+          if (live) {
+            s.x = live.x;
+            s.y = live.y;
+          } else {
+            const next = chooseNextPerch(false, false);
+            if (next) startRouteToPerch(next);
+          }
         }
 
         // If perched mid-wall on left/right phone frame, keep clinging cleanly to the border!
@@ -778,23 +799,60 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
         }
       }
 
-      setRender({
-        x: s.x,
-        y: s.y + yOffset,
-        facing: s.facing,
-        tilt: s.tilt,
-        row,
-        frame: s.frame,
-        shadowScale,
-        shadowOpacity,
-        ready: true,
-      });
+      const qx = Math.round(s.x * 2) / 2;
+      const qy = Math.round((s.y + yOffset) * 2) / 2;
+      const qtilt = Math.round(s.tilt * 2) / 2;
+      const qss = Math.round(shadowScale * 100) / 100;
+      const qso = Math.round(shadowOpacity * 100) / 100;
+
+      if (
+        qx !== lastRendered.x ||
+        qy !== lastRendered.y ||
+        s.facing !== lastRendered.facing ||
+        qtilt !== lastRendered.tilt ||
+        row !== lastRendered.row ||
+        s.frame !== lastRendered.frame ||
+        qss !== lastRendered.shadowScale ||
+        qso !== lastRendered.shadowOpacity
+      ) {
+        lastRendered = {
+          x: qx,
+          y: qy,
+          facing: s.facing,
+          tilt: qtilt,
+          row,
+          frame: s.frame,
+          shadowScale: qss,
+          shadowOpacity: qso,
+        };
+        setRender({
+          x: qx,
+          y: qy,
+          facing: s.facing,
+          tilt: qtilt,
+          row,
+          frame: s.frame,
+          shadowScale: qss,
+          shadowOpacity: qso,
+          ready: true,
+        });
+      }
 
       raf = requestAnimationFrame(step);
     };
 
+    const onVisibility = () => {
+      if (!document.hidden && raf === 0) {
+        last = performance.now();
+        raf = requestAnimationFrame(step);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (raf) cancelAnimationFrame(raf);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, spirit, quietMode]);
 

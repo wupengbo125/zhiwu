@@ -1,4 +1,5 @@
 import { marked } from 'marked';
+import DOMPurify from 'dompurify';
 import type { HeadingItem } from '../types';
 
 marked.setOptions({
@@ -7,12 +8,45 @@ marked.setOptions({
 });
 
 function sanitizeHtml(html: string): string {
-  return html
-    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
-    .replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, '')
-    .replace(/\son\w+="[^"]*"/gi, '')
-    .replace(/\son\w+='[^']*'/gi, '')
-    .replace(/javascript:/gi, '');
+  return DOMPurify.sanitize(html, {
+    ADD_TAGS: ['input', 'mark'],
+    ADD_ATTR: ['type', 'checked', 'disabled'],
+  });
+}
+
+/**
+ * Convert ==highlight== to <mark>...</mark> ONLY outside fenced code blocks and inline code spans.
+ */
+function preprocessHighlights(md: string): string {
+  const lines = (md || '').split('\n');
+  let fenceChar: '`' | '~' | null = null;
+  let fenceLen = 0;
+
+  return lines
+    .map((line) => {
+      const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/);
+      if (fenceMatch) {
+        const marker = fenceMatch[1];
+        if (!fenceChar) {
+          fenceChar = marker[0] as '`' | '~';
+          fenceLen = marker.length;
+        } else if (marker[0] === fenceChar && marker.length >= fenceLen) {
+          fenceChar = null;
+          fenceLen = 0;
+        }
+        return line;
+      }
+      if (fenceChar) return line;
+
+      // Split by inline code spans (`...`) and only transform non-code segments
+      const parts = line.split(/(`+[^`]*`+)/g);
+      return parts
+        .map((part, idx) =>
+          idx % 2 === 1 ? part : part.replace(/==([^=\n]+)==/g, '<mark>$1</mark>')
+        )
+        .join('');
+    })
+    .join('\n');
 }
 
 export function isCodeFile(path: string): boolean {
@@ -68,20 +102,29 @@ export function getCodeLanguageLabel(path: string): string {
 }
 
 /**
- * Extract H1-H3 headings for Table of Contents outline.
+ * Extract H1-H3 headings for Table of Contents outline (skipping fenced code blocks).
  */
 export function extractHeadings(md: string): HeadingItem[] {
   const lines = (md || '').split('\n');
   const items: HeadingItem[] = [];
-  let inCodeBlock = false;
+  let fenceChar: '`' | '~' | null = null;
+  let fenceLen = 0;
   let idx = 0;
 
   for (const line of lines) {
-    if (/^\s*```/.test(line)) {
-      inCodeBlock = !inCodeBlock;
+    const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/);
+    if (fenceMatch) {
+      const marker = fenceMatch[1];
+      if (!fenceChar) {
+        fenceChar = marker[0] as '`' | '~';
+        fenceLen = marker.length;
+      } else if (marker[0] === fenceChar && marker.length >= fenceLen) {
+        fenceChar = null;
+        fenceLen = 0;
+      }
       continue;
     }
-    if (inCodeBlock) continue;
+    if (fenceChar) continue;
     const match = line.match(/^(#{1,3})\s+(.+?)\s*#*$/);
     if (match) {
       const level = match[1].length;
@@ -96,21 +139,29 @@ export function extractHeadings(md: string): HeadingItem[] {
 
 /**
  * Render Markdown with:
- * - ==highlight== inline support
+ * - ==highlight== inline support (safe outside code)
+ * - DOMPurify XSS sanitization
  * - heading anchor IDs matching extractHeadings()
- * - interactive task checkboxes
+ * - interactive task checkboxes matching toggleMarkdownTask()
  * - one-click copy button on every fenced code block
  */
 export function renderMarkdown(md: string): string {
-  const preprocessed = (md || '').replace(/==([^=\n]+)==/g, '<mark>$1</mark>');
+  const preprocessed = preprocessHighlights(md || '');
   const raw = marked.parse(preprocessed, { async: false }) as string;
   let safe = sanitizeHtml(raw);
 
+  // Only assign TOC IDs to top-level headings (matching extractHeadings), skipping headings inside blockquotes
   let hIdx = 0;
-  safe = safe.replace(/<h([1-3])>([\s\S]*?)<\/h\1>/gi, (_m, level: string, inner: string) => {
-    const id = `zhiwu-h-${hIdx++}`;
-    return `<h${level} id="${id}">${inner}</h${level}>`;
-  });
+  const bqParts = safe.split(/(<blockquote[\s\S]*?<\/blockquote>)/gi);
+  safe = bqParts
+    .map((part, i) => {
+      if (i % 2 === 1) return part;
+      return part.replace(/<h([1-3])>([\s\S]*?)<\/h\1>/gi, (_m, level: string, inner: string) => {
+        const id = `zhiwu-h-${hIdx++}`;
+        return `<h${level} id="${id}">${inner}</h${level}>`;
+      });
+    })
+    .join('');
 
   let taskIdx = 0;
   safe = safe.replace(
@@ -130,13 +181,38 @@ export function renderMarkdown(md: string): string {
   return safe;
 }
 
+/**
+ * Toggle the Nth GFM task checkbox outside fenced code blocks.
+ */
 export function toggleMarkdownTask(md: string, targetIndex: number): string {
+  const lines = (md || '').split('\n');
+  let fenceChar: '`' | '~' | null = null;
+  let fenceLen = 0;
   let idx = 0;
-  return md.replace(/^(\s*[-*+]\s+\[)([ xX])(\])/gm, (full, pre, state, post) => {
-    if (idx++ !== targetIndex) return full;
-    const next = state === ' ' ? 'x' : ' ';
-    return `${pre}${next}${post}`;
-  });
+
+  return lines
+    .map((line) => {
+      const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/);
+      if (fenceMatch) {
+        const marker = fenceMatch[1];
+        if (!fenceChar) {
+          fenceChar = marker[0] as '`' | '~';
+          fenceLen = marker.length;
+        } else if (marker[0] === fenceChar && marker.length >= fenceLen) {
+          fenceChar = null;
+          fenceLen = 0;
+        }
+        return line;
+      }
+      if (fenceChar) return line;
+
+      const match = line.match(/^(\s*[-*+]\s+\[)([ xX])(\])(.*)$/);
+      if (!match) return line;
+      if (idx++ !== targetIndex) return line;
+      const next = match[2] === ' ' ? 'x' : ' ';
+      return `${match[1]}${next}${match[3]}${match[4]}`;
+    })
+    .join('\n');
 }
 
 export function isAutoDraftPath(path: string): boolean {

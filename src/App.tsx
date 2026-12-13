@@ -430,6 +430,9 @@ export default function App() {
   const [lastSyncedAt, setLastSyncedAt] = useState<number | undefined>();
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
 
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
   const [showDesktopSidebar, setShowDesktopSidebar] = useState(true);
   const [showToc, setShowToc] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -439,9 +442,21 @@ export default function App() {
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
   const syncingRef = useRef(false);
+  const pendingSyncRef = useRef<{ cfg: GitHubConfig; silent: boolean } | null>(null);
+  const configRef = useRef<GitHubConfig | null>(config);
+  configRef.current = config;
+  const prevOnlineRef = useRef<boolean>(navigator.onLine);
   const autoSyncTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const flushEditorDraftRef = useRef<(() => Promise<string | null>) | null>(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const onChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    setIsMobile(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -499,17 +514,7 @@ export default function App() {
     localStorage.setItem(SPIRIT_ENABLED_KEY, spiritEnabled ? 'true' : 'false');
   }, [spiritEnabled]);
 
-  useEffect(() => {
-    localStorage.setItem(FOLDERS_KEY, JSON.stringify(customFolders));
-  }, [customFolders]);
 
-  useEffect(() => {
-    localStorage.setItem(FOLDER_ORDER_KEY, JSON.stringify(folderOrder));
-  }, [folderOrder]);
-
-  useEffect(() => {
-    localStorage.setItem(PINNED_FOLDERS_KEY, JSON.stringify(pinnedFolders));
-  }, [pinnedFolders]);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -532,92 +537,124 @@ export default function App() {
   }, []);
 
 
-  const reloadFromDB = useCallback(async (preferredPath?: string | null) => {
-    const [all, meta, wsRecord] = await Promise.all([
-      getAllNotes(),
-      getSyncMeta(),
-      getWorkspaceMetaRecord(),
-    ]);
-    setNotes(all);
-    setLastSyncedAt(meta.lastSyncedAt);
+  const reloadFromDB = useCallback(
+    async (preferredPath?: string | null, overrideRepoMode?: 'notes' | 'code') => {
+      const [all, meta, wsRecord] = await Promise.all([
+        getAllNotes(),
+        getSyncMeta(),
+        getWorkspaceMetaRecord(),
+      ]);
+      setNotes(all);
+      setLastSyncedAt(meta.lastSyncedAt);
 
-    if (wsRecord?.meta) {
-      const m = wsRecord.meta;
-      setFolderOrder(m.folderOrder);
-      setPinnedFolders(m.pinnedFolders);
-      setPinnedPaths(new Set(m.pinnedNotes));
-      localStorage.setItem(PINNED_KEY, JSON.stringify(m.pinnedNotes));
-      const mergedFolders = m.emptyFolders.includes(DEFAULT_FOLDER)
-        ? m.emptyFolders
-        : [DEFAULT_FOLDER, ...m.emptyFolders];
-      setCustomFolders(mergedFolders);
-    } else {
-      const ns = getActiveDbNamespace();
-      if (ns !== 'default') {
-        setFolderOrder([]);
-        setPinnedFolders([]);
-        setPinnedPaths(new Set());
-        setCustomFolders([]);
+      const isCodeRepo = (overrideRepoMode ?? configRef.current?.repoMode) === 'code';
+
+      if (wsRecord?.meta) {
+        const m = wsRecord.meta;
+        setFolderOrder(m.folderOrder);
+        setPinnedFolders(m.pinnedFolders);
+        setPinnedPaths(new Set(m.pinnedNotes));
+        const mergedFolders = isCodeRepo
+          ? m.emptyFolders
+          : m.emptyFolders.includes(DEFAULT_FOLDER)
+            ? m.emptyFolders
+            : [DEFAULT_FOLDER, ...m.emptyFolders];
+        setCustomFolders(mergedFolders);
       } else {
-        setFolderOrder(loadStringArray(FOLDER_ORDER_KEY));
-        setPinnedFolders(loadStringArray(PINNED_FOLDERS_KEY));
-        setPinnedPaths(loadPinned());
-        setCustomFolders(loadCustomFolders());
+        const ns = getActiveDbNamespace();
+        if (ns !== 'default') {
+          setFolderOrder([]);
+          setPinnedFolders([]);
+          setPinnedPaths(new Set());
+          setCustomFolders(isCodeRepo ? [] : [DEFAULT_FOLDER]);
+        } else {
+          // 首次从旧版 localStorage 平滑迁移到 default 仓库的 IndexedDB WorkspaceMeta
+          const legacyOrder = loadStringArray(FOLDER_ORDER_KEY);
+          const legacyPinnedFolders = loadStringArray(PINNED_FOLDERS_KEY);
+          const legacyPinnedNotes = loadPinned();
+          const legacyFolders = isCodeRepo ? [] : loadCustomFolders();
+          setFolderOrder(legacyOrder);
+          setPinnedFolders(legacyPinnedFolders);
+          setPinnedPaths(legacyPinnedNotes);
+          setCustomFolders(legacyFolders);
+        }
       }
-    }
 
-    const visible = all
-      .filter((n) => n.status !== 'deleted')
-      .sort((a, b) => b.updatedAt - a.updatedAt);
+      const visible = all
+        .filter((n) => n.status !== 'deleted')
+        .sort((a, b) => b.updatedAt - a.updatedAt);
 
-    setActivePath((current) => {
-      const target = preferredPath ?? current ?? localStorage.getItem(LAST_OPEN_KEY);
-      if (target && visible.some((n) => n.path === target)) return target;
-      return visible[0]?.path ?? null;
-    });
-  }, []);
+      setActivePath((current) => {
+        const target = preferredPath ?? current ?? localStorage.getItem(LAST_OPEN_KEY);
+        if (target && visible.some((n) => n.path === target)) return target;
+        return visible[0]?.path ?? null;
+      });
+    },
+    []
+  );
 
   const runSync = useCallback(
     async (overrideConfig?: GitHubConfig, silent = false) => {
-      const cfg = overrideConfig ?? config;
-      if (!cfg || syncingRef.current) return;
+      const cfg = overrideConfig ?? configRef.current;
+      if (!cfg) return;
+      if (syncingRef.current) {
+        pendingSyncRef.current = { cfg, silent };
+        return;
+      }
       if (!navigator.onLine) {
         if (!silent) showToast('当前离线，改动已存在本地');
         return;
       }
 
+      const syncNamespace = cfg.id || cfg.repo || 'default';
       syncingRef.current = true;
       setIsSyncing(true);
       setSyncStatusText('同步中...');
       try {
-        const res = await syncWithGitHub(cfg, (msg) => setSyncStatusText(msg));
-        await reloadFromDB();
-        if (!silent) {
-          if (res.failed > 0 || res.conflicts > 0) {
-            const issues: string[] = [];
-            if (res.conflicts > 0) issues.push(`${res.conflicts} 篇冲突`);
-            if (res.failed > 0) issues.push(`${res.failed} 篇失败`);
-            showToast(`同步完成（${issues.join('，')}，点左下角红条查看处理）`);
-          } else if (res.pulled === 0 && res.pushed === 0 && res.deleted === 0) {
-            showToast('已是最新');
-          } else {
-            const parts: string[] = [];
-            if (res.pushed > 0) parts.push(`上传 ${res.pushed}`);
-            if (res.pulled > 0) parts.push(`更新 ${res.pulled}`);
-            if (res.deleted > 0) parts.push(`移除 ${res.deleted}`);
-            showToast(`同步完成（${parts.join('，')}）`);
+        const res = await syncWithGitHub(cfg, (msg) => {
+          if (getActiveDbNamespace() === syncNamespace) {
+            setSyncStatusText(msg);
+          }
+        });
+        if (getActiveDbNamespace() === syncNamespace) {
+          await reloadFromDB(undefined, cfg.repoMode);
+          if (!silent) {
+            if (res.failed > 0 || res.conflicts > 0) {
+              const issues: string[] = [];
+              if (res.conflicts > 0) issues.push(`${res.conflicts} 篇冲突`);
+              if (res.failed > 0) issues.push(`${res.failed} 篇失败`);
+              showToast(`同步完成（${issues.join('，')}，点左下角红条查看处理）`);
+            } else if (res.pulled === 0 && res.pushed === 0 && res.deleted === 0) {
+              showToast('已是最新');
+            } else {
+              const parts: string[] = [];
+              if (res.pushed > 0) parts.push(`上传 ${res.pushed}`);
+              if (res.pulled > 0) parts.push(`更新 ${res.pulled}`);
+              if (res.deleted > 0) parts.push(`移除 ${res.deleted}`);
+              showToast(`同步完成（${parts.join('，')}）`);
+            }
           }
         }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : '同步失败';
-        showToast(`同步失败：${msg}`);
+        if (getActiveDbNamespace() === syncNamespace) {
+          const msg = err instanceof Error ? err.message : '同步失败';
+          showToast(`同步失败：${msg}`);
+        }
       } finally {
         syncingRef.current = false;
         setIsSyncing(false);
         setSyncStatusText('');
+        const queued = pendingSyncRef.current;
+        if (queued) {
+          pendingSyncRef.current = null;
+          const queuedNs = queued.cfg.id || queued.cfg.repo || 'default';
+          if (queuedNs === getActiveDbNamespace()) {
+            void runSync(queued.cfg, queued.silent);
+          }
+        }
       }
     },
-    [config, reloadFromDB, showToast]
+    [reloadFromDB, showToast]
   );
 
   useEffect(() => {
@@ -630,9 +667,9 @@ export default function App() {
         await saveNote(WELCOME_NOTE);
       }
       if (!mounted) return;
-      await reloadFromDB();
+      await reloadFromDB(undefined, cfg?.repoMode);
       if (cfg && navigator.onLine) {
-        runSync(cfg, true);
+        void runSync(cfg, true);
       }
     })();
     return () => {
@@ -641,9 +678,12 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // 仅在网络从离线恢复为在线时自动补一次静默同步，避免与启动/切库同步重复触发
   useEffect(() => {
-    if (isOnline && config) {
-      runSync(config, true);
+    const wasOnline = prevOnlineRef.current;
+    prevOnlineRef.current = isOnline;
+    if (!wasOnline && isOnline && config) {
+      void runSync(config, true);
     }
   }, [isOnline, config, runSync]);
 
@@ -713,12 +753,14 @@ export default function App() {
 
   const handleRenameNote = useCallback(
     async (oldPath: string, newPath: string, silent = false) => {
-      if (notes.some((n) => n.path === newPath && n.status !== 'deleted')) {
+      const targetExisting = await getNote(newPath);
+      if (targetExisting && targetExisting.status !== 'deleted') {
         if (!silent) showToast('已存在同名笔记，请换个名字');
         return;
       }
-      const existing = notes.find((n) => n.path === oldPath);
-      if (!existing) return;
+      // 直接从 IndexedDB 读取最新落盘记录，避免非受控编辑刚 flush 后读到旧闭包空正文
+      const existing = await getNote(oldPath);
+      if (!existing || existing.status === 'deleted') return;
 
       if (existing.sha) {
         await saveNote({
@@ -743,35 +785,38 @@ export default function App() {
         next.delete(oldPath);
         next.add(newPath);
         setPinnedPaths(next);
-        localStorage.setItem(PINNED_KEY, JSON.stringify([...next]));
+        await persistWorkspaceMeta({ pinnedNotes: [...next] });
       }
 
       await reloadFromDB(newPath);
-      setActiveFolder(getFolderOfPath(newPath) || DEFAULT_FOLDER);
+      setActiveFolder(
+        getFolderOfPath(newPath) || (configRef.current?.repoMode === 'code' ? null : DEFAULT_FOLDER)
+      );
       localStorage.setItem(LAST_OPEN_KEY, newPath);
       scheduleAutoSync();
     },
-    [notes, pinnedPaths, reloadFromDB, scheduleAutoSync, showToast]
+    [pinnedPaths, persistWorkspaceMeta, reloadFromDB, scheduleAutoSync, showToast]
   );
 
   // Silently sync filename with the typed title when leaving write mode or switching notes
   const finalizeAutoTitleIfNeeded = useCallback(
     async (path: string | null, overrideContent?: string) => {
       if (!path || !isAutoDraftPath(path)) return;
-      const note = notes.find((n) => n.path === path && n.status !== 'deleted');
-      if (!note) return;
+      const note = await getNote(path);
+      if (!note || note.status === 'deleted') return;
       const firstLine = extractFirstLineTitle(overrideContent ?? note.content);
       if (!firstLine) return;
       const safeName = sanitizeFileName(firstLine);
       if (!safeName) return;
 
+      const allNotes = await getAllNotes();
       const folder = getFolderOfPath(path) || DEFAULT_FOLDER;
       const baseCandidate = `${folder}/${safeName}.md`;
       let candidate = baseCandidate;
       let idx = 1;
       while (
         candidate !== path &&
-        notes.some((n) => n.path === candidate && n.status !== 'deleted')
+        allNotes.some((n) => n.path === candidate && n.status !== 'deleted')
       ) {
         candidate = baseCandidate.replace(/\.md$/, `-${idx++}.md`);
       }
@@ -779,7 +824,7 @@ export default function App() {
         await handleRenameNote(path, candidate, true);
       }
     },
-    [notes, handleRenameNote]
+    [handleRenameNote]
   );
 
   const handleSelectNote = async (path: string) => {
@@ -810,9 +855,12 @@ export default function App() {
   };
 
   const createNoteAtPath = async (rawPath: string, initialContent = '') => {
+    const isCodeRepo = configRef.current?.repoMode === 'code';
     const cleaned = rawPath.trim().replace(/^\/+|\/+$/g, '');
-    const withFolder = cleaned.includes('/') ? cleaned : `${DEFAULT_FOLDER}/${cleaned}`;
-    const withExt = /\.(md|markdown|txt)$/i.test(withFolder) ? withFolder : `${withFolder}.md`;
+    const withFolder =
+      isCodeRepo || cleaned.includes('/') ? cleaned : `${DEFAULT_FOLDER}/${cleaned}`;
+    const withExt =
+      isCodeRepo || /\.(md|markdown|txt)$/i.test(withFolder) ? withFolder : `${withFolder}.md`;
     let candidate = withExt;
     let n = 1;
     while (notes.some((item) => item.path === candidate && item.status !== 'deleted')) {
@@ -1033,13 +1081,13 @@ export default function App() {
   };
 
   const handleDeleteNote = async (path: string) => {
-    const existing = notes.find((n) => n.path === path);
+    const existing = await getNote(path);
     if (!existing) return;
     const sourceFolder = getFolderOfPath(path);
+    let nextFolders = customFolders;
     if (sourceFolder && !customFolders.includes(sourceFolder)) {
-      const nextFolders = [...customFolders, sourceFolder];
+      nextFolders = [...customFolders, sourceFolder];
       setCustomFolders(nextFolders);
-      await persistWorkspaceMeta({ emptyFolders: nextFolders });
     }
     if (existing.sha) {
       await saveNote({
@@ -1050,11 +1098,18 @@ export default function App() {
     } else {
       await removeNoteRecord(path);
     }
+    const metaPatch: Partial<Omit<WorkspaceMeta, 'version' | 'updatedAt'>> = {};
+    if (nextFolders !== customFolders) {
+      metaPatch.emptyFolders = nextFolders;
+    }
     if (pinnedPaths.has(path)) {
       const next = new Set(pinnedPaths);
       next.delete(path);
       setPinnedPaths(next);
-      localStorage.setItem(PINNED_KEY, JSON.stringify([...next]));
+      metaPatch.pinnedNotes = [...next];
+    }
+    if (Object.keys(metaPatch).length > 0) {
+      await persistWorkspaceMeta(metaPatch);
     }
     await reloadFromDB(null);
     showToast('已删除笔记');
@@ -1071,7 +1126,6 @@ export default function App() {
       showToast('已收藏');
     }
     setPinnedPaths(next);
-    localStorage.setItem(PINNED_KEY, JSON.stringify([...next]));
     void persistWorkspaceMeta({ pinnedNotes: [...next] });
   };
 
@@ -1218,12 +1272,13 @@ export default function App() {
   const handleSelectRepo = async (repoId: string) => {
     const target = repos.find((r) => (r.id || r.repo) === repoId);
     if (!target) return;
+    await flushEditorDraftRef.current?.();
     const targetId = target.id || target.repo;
     setActiveDbNamespace(targetId);
     persistRepos(repos, targetId);
     setActivePath(null);
     setMode('read');
-    await reloadFromDB(null);
+    await reloadFromDB(null, target.repoMode);
     showToast(`已切换到「${target.label || target.repo.split('/').pop()}」`);
     if (navigator.onLine) {
       void runSync(target, false);
@@ -1370,8 +1425,8 @@ export default function App() {
       {/* ====================================================================
           DESKTOP SIDEBAR
           ==================================================================== */}
-      {showDesktopSidebar && (
-        <div className="hidden md:block w-64 lg:w-72 shrink-0 h-full">
+      {!isMobile && showDesktopSidebar && (
+        <div className="w-64 lg:w-72 shrink-0 h-full">
           <Sidebar
             notes={notes}
             customFolders={customFolders}
@@ -1414,9 +1469,9 @@ export default function App() {
       )}
 
       {/* ====================================================================
-          MOBILE LEFT SLIDE-OUT DIRECTORY DRAWER (常驻挂载 + Framer Motion 1:1 物理跟手弹簧)
+          MOBILE LEFT SLIDE-OUT DIRECTORY DRAWER (移动端单实例常驻挂载 + Framer Motion 1:1 物理跟手弹簧)
           ==================================================================== */}
-      <motion.div
+      {isMobile && <motion.div
         style={{ backgroundColor: drawerBackdropBg }}
         className={`fixed inset-0 z-40 md:hidden overflow-hidden touch-pan-y ${
           mobileDrawerOpen ? 'pointer-events-auto' : 'pointer-events-none'
@@ -1477,7 +1532,7 @@ export default function App() {
             }}
           />
         </motion.div>
-      </motion.div>
+      </motion.div>}
 
       {/* ====================================================================
           MAIN PAPER EDITOR (Always open on a note, zero bottom Dock)

@@ -617,7 +617,8 @@ export const Editor: React.FC<EditorProps> = ({
 
   const startRename = () => {
     if (!note) return;
-    setDraftPath(note.path.replace(/\.md$/i, ''));
+    const isCodeRepo = githubConfig?.repoMode === 'code';
+    setDraftPath(isCodeRepo ? note.path : note.path.replace(/\.md$/i, ''));
     setIsRenaming(true);
   };
 
@@ -626,7 +627,9 @@ export const Editor: React.FC<EditorProps> = ({
     const cleaned = draftPath.trim().replace(/^\/+|\/+$/g, '');
     setIsRenaming(false);
     if (!cleaned) return;
-    const finalPath = /\.(md|markdown|txt)$/i.test(cleaned) ? cleaned : `${cleaned}.md`;
+    const isCodeRepo = githubConfig?.repoMode === 'code';
+    const finalPath =
+      isCodeRepo || /\.(md|markdown|txt)$/i.test(cleaned) ? cleaned : `${cleaned}.md`;
     if (finalPath !== note.path) {
       await flushDraft();
       await onRenameNote(note.path, finalPath);
@@ -671,7 +674,9 @@ export const Editor: React.FC<EditorProps> = ({
 
   const currentFolderLabel = note?.path.includes('/')
     ? note.path.split('/').slice(0, -1).join('/')
-    : 'one';
+    : githubConfig?.repoMode === 'code'
+      ? '根目录'
+      : 'one';
 
   if (!note) {
     return (

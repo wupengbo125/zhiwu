@@ -122,8 +122,11 @@ export async function fetchRepoTree(config: GitHubConfig): Promise<GitHubTreeRes
       `${API_BASE}/repos/${owner}/${name}/git/trees/${branch}?recursive=1`
     );
   } catch (err) {
-    if (err instanceof GitHubError && (err.status === 404 || err.status === 409)) {
+    if (err instanceof GitHubError && err.status === 409) {
       return { sha: '', tree: [], truncated: false };
+    }
+    if (err instanceof GitHubError && err.status === 404) {
+      throw new GitHubError(404, '未找到该仓库或分支，请检查仓库名、分支名或 Token 权限');
     }
     throw err;
   }

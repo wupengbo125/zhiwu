@@ -351,43 +351,57 @@ export async function syncWithGitHub(
     onProgress?.(`增量拉取 (${Math.min(downloaded + 1, toDownload.length)}/${toDownload.length})...`);
     await Promise.all(
       batch.map(async (blob) => {
-        const content = await fetchBlobContent(config, blob.sha);
-        const existing = localMap.get(blob.path);
+        try {
+          const content = await fetchBlobContent(config, blob.sha);
+          // Re-read latest local state to guard against edits made while blob was downloading
+          const latestLocal = (await getNote(blob.path, namespace)) ?? localMap.get(blob.path);
 
-        if (existing && (existing.status === 'dirty' || existing.status === 'local-only')) {
-          if (existing.content === content) {
-            const converged: NoteRecord = {
-              ...existing,
+          if (latestLocal && (latestLocal.status === 'dirty' || latestLocal.status === 'local-only')) {
+            if (latestLocal.content === content) {
+              const converged: NoteRecord = {
+                ...latestLocal,
+                sha: blob.sha,
+                status: 'synced',
+                syncError: undefined,
+              };
+              await saveNote(converged, namespace);
+              localMap.set(blob.path, converged);
+            } else {
+              const conflicted: NoteRecord = {
+                ...latestLocal,
+                status: 'conflict',
+                syncError: undefined,
+                conflictRemoteContent: content,
+                conflictRemoteSha: blob.sha,
+              };
+              await saveNote(conflicted, namespace);
+              localMap.set(blob.path, conflicted);
+              summary.conflicts++;
+            }
+          } else if (latestLocal && (latestLocal.status === 'conflict' || latestLocal.status === 'deleted')) {
+            // Preserve local conflict or pending deletion
+          } else {
+            const synced: NoteRecord = {
+              path: blob.path,
+              content,
               sha: blob.sha,
+              updatedAt: Date.now(),
               status: 'synced',
               syncError: undefined,
             };
-            await saveNote(converged, namespace);
-            localMap.set(blob.path, converged);
-          } else {
-            const conflicted: NoteRecord = {
-              ...existing,
-              status: 'conflict',
-              syncError: undefined,
-              conflictRemoteContent: content,
-              conflictRemoteSha: blob.sha,
-            };
-            await saveNote(conflicted, namespace);
-            localMap.set(blob.path, conflicted);
-            summary.conflicts++;
+            await saveNote(synced, namespace);
+            localMap.set(blob.path, synced);
+            summary.pulled++;
           }
-        } else {
-          const synced: NoteRecord = {
-            path: blob.path,
-            content,
-            sha: blob.sha,
-            updatedAt: Date.now(),
-            status: 'synced',
-            syncError: undefined,
-          };
-          await saveNote(synced, namespace);
-          localMap.set(blob.path, synced);
-          summary.pulled++;
+        } catch (err) {
+          summary.failed++;
+          const msg = err instanceof Error ? err.message : '拉取失败';
+          const existing = localMap.get(blob.path);
+          if (existing) {
+            const errored: NoteRecord = { ...existing, syncError: msg };
+            await saveNote(errored, namespace);
+            localMap.set(blob.path, errored);
+          }
         }
         downloaded++;
       })
