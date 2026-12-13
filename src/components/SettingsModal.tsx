@@ -2,9 +2,11 @@ import React, { useState } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   Code2,
   ExternalLink,
   FileText,
+  FlaskConical,
   Laptop,
   Loader2,
   Plus,
@@ -23,6 +25,7 @@ import {
 import { SPIRIT_OPTIONS, type SpiritKey } from '../lib/spirits';
 import { testGitHubConnection } from '../lib/github';
 import { SpiritSprite } from './SpiritPet';
+import { LabPlayground } from './LabPlayground';
 
 export interface SettingsContentProps {
   initialSection?: 'appearance' | 'sync';
@@ -395,6 +398,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
   // 仓库列表默认全部折叠；如果当前还没有任何仓库，则自动打开新增表单
   const [openRepoId, setOpenRepoId] = useState<string | null>(null);
   const [addingNew, setAddingNew] = useState<boolean>(repos.length === 0);
+  const [labOpen, setLabOpen] = useState(false);
 
   const visibleSkins = SKIN_OPTIONS.filter((s) => s.group === skinGroup);
   const lastRepo = repos.length > 0 ? repos[repos.length - 1] : null;
@@ -714,6 +718,22 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
               </button>
             )}
           </div>
+
+          {/* 5. 实验室（弹窗与动效测试页） */}
+          <button
+            type="button"
+            onClick={() => setLabOpen(true)}
+            className="w-full rounded-[22px] bg-paper-surface border border-paper-border px-4 min-h-[54px] flex items-center justify-between gap-3 text-left hover:bg-paper-sub active:bg-paper-sub transition shadow-[0_1px_4px_rgba(0,0,0,0.02)]"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <FlaskConical className="w-4 h-4 text-paper-ink shrink-0" />
+              <span className="text-[14.5px] font-semibold text-paper-ink">实验室</span>
+            </div>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-[12px] text-paper-muted truncate">弹窗与动效测试</span>
+              <ChevronRight className="w-4 h-4 text-paper-muted shrink-0" />
+            </div>
+          </button>
         </div>
       ) : (
         <div className="space-y-3 pb-2">
@@ -818,6 +838,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
           </div>
         </div>
       )}
+      {labOpen && <LabPlayground onClose={() => setLabOpen(false)} />}
     </div>
   );
 };
