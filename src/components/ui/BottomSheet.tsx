@@ -15,9 +15,9 @@ interface BottomSheetProps {
 }
 
 /**
- * 统一 iOS 原生底部弹出 Sheet 底座（Portal 到 document.body + Framer Motion 物理弹簧）：
- * - 始终挂载在 body 顶层，永远 100% 全宽弹出，绝不会被 80% 抽屉裁剪
- * - 120fps GPU 直控下拉跟手 + 带手指初速度的弹簧回弹/收起
+ * 统一 iOS 26 Liquid Glass 底部弹出 Sheet（Portal 到 document.body + Framer Motion 物理弹簧）：
+ * - 贴底全宽（零底部空白）+ 32px 大圆角 + 半透明毛玻璃质感 + 清晰不模糊的轻遮罩
+ * - 顶部醒目拖动横杠 + 呼出到顶轻微 Q 弹定住（底部带防过冲延展区，弹起绝不露底缝）
  */
 export const BottomSheet: React.FC<BottomSheetProps> = ({
   title,
@@ -28,8 +28,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   children,
 }) => {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const y = useMotionValue(typeof window !== 'undefined' ? window.innerHeight * 0.65 : 500);
-  const backdropBg = useTransform(y, [0, 360], ['rgba(0, 0, 0, 0.30)', 'rgba(0, 0, 0, 0.02)']);
+  const y = useMotionValue(typeof window !== 'undefined' ? window.innerHeight * 0.62 : 480);
+  // 清晰不模糊的轻量半透明遮罩
+  const backdropBg = useTransform(y, [0, 360], ['rgba(0, 0, 0, 0.22)', 'rgba(0, 0, 0, 0.01)']);
 
   const dragRef = useRef<{
     active: boolean;
@@ -42,22 +43,23 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   useEffect(() => {
     const controls = animate(y, 0, {
       type: 'spring',
-      stiffness: 380,
-      damping: 32,
-      mass: 0.85,
+      stiffness: 480,
+      damping: 25,
+      mass: 0.76,
     });
     return () => controls.stop();
   }, [y]);
 
   const dismiss = (velocity = 0) => {
-    const target = Math.max(window.innerHeight * 0.75, 420);
+    const target = Math.max(window.innerHeight * 0.78, 460);
     animate(y, target, {
       type: 'spring',
-      stiffness: 420,
+      stiffness: 500,
       damping: 36,
+      mass: 0.72,
       velocity,
     });
-    window.setTimeout(onClose, 210);
+    window.setTimeout(onClose, 185);
   };
 
   const handleTouchStart = (e: React.TouchEvent, fromHandle: boolean) => {
@@ -102,9 +104,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     } else {
       animate(y, 0, {
         type: 'spring',
-        stiffness: 420,
-        damping: 30,
-        mass: 0.85,
+        stiffness: 500,
+        damping: 26,
+        mass: 0.72,
         velocity: d.vy,
       });
     }
@@ -120,11 +122,11 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         data-spirit-modal="true"
         data-spirit-perch="card"
         style={{ y }}
-        className={`w-full ${desktopMaxWidth} ${
+        className={`relative w-full ${desktopMaxWidth} ${
           fullHeight
             ? 'h-[calc(100dvh-max(env(safe-area-inset-top,0px),14px)-12px)] md:h-auto md:max-h-[86dvh]'
             : 'max-h-[82dvh]'
-        } flex flex-col rounded-t-[28px] md:rounded-[28px] zhiwu-sheet overflow-hidden will-change-transform`}
+        } flex flex-col rounded-t-[32px] md:rounded-[28px] zhiwu-liquid-glass border-b-0 md:border-b mb-[-36px] pb-[36px] md:mb-0 md:pb-0 overflow-hidden will-change-transform`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Grabber Bar + Circular Close Button */}
@@ -136,7 +138,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         >
           <div
             className="mx-auto w-11 h-[5px] rounded-full mb-2"
-            style={{ backgroundColor: 'rgba(120, 120, 128, 0.36)' }}
+            style={{ backgroundColor: 'rgba(120, 120, 128, 0.42)' }}
           />
 
           <button
@@ -149,10 +151,10 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
           </button>
 
           {title && (
-            <div className="pr-10 pt-2 pb-1">
+            <div className="pr-10 pt-1.5 pb-1">
               <h2
                 className={`${
-                  fullHeight ? 'text-[24px]' : 'text-[17px]'
+                  fullHeight ? 'text-[23px]' : 'text-[17px]'
                 } font-semibold tracking-tight text-paper-ink truncate`}
               >
                 {title}

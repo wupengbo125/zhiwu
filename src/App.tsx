@@ -223,9 +223,9 @@ export default function App() {
       setMobileDrawerOpen(true);
       animate(drawerX, 0, {
         type: 'spring',
-        stiffness: 360,
-        damping: 30,
-        mass: 0.85,
+        stiffness: 460,
+        damping: 24,
+        mass: 0.72,
         velocity,
       });
     },
@@ -237,9 +237,9 @@ export default function App() {
       setMobileDrawerOpen(false);
       animate(drawerX, -drawerWidth, {
         type: 'spring',
-        stiffness: 400,
-        damping: 34,
-        mass: 0.82,
+        stiffness: 520,
+        damping: 32,
+        mass: 0.68,
         velocity,
       });
     },
@@ -1257,9 +1257,14 @@ export default function App() {
       >
         <motion.div
           style={{ x: drawerX, width: drawerWidth }}
-          className="h-full bg-paper-sidebar will-change-transform"
+          className="relative h-full bg-paper-sidebar will-change-transform"
           onClick={(e) => e.stopPropagation()}
         >
+          {/* 左侧 40px 防过冲延展区：抽屉微弹超过 0 时不露白边 */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-0 bottom-0 -left-10 w-10 bg-paper-sidebar"
+          />
           <Sidebar
             notes={notes}
             customFolders={customFolders}
