@@ -1,6 +1,7 @@
 import type { GitHubConfig, NoteRecord, RepoMode, SyncSummary, WorkspaceMeta } from '../types';
 import {
   getAllNotes,
+  getNote,
   getWorkspaceMetaRecord,
   removeNoteRecord,
   saveNote,
@@ -186,14 +187,29 @@ export async function syncWithGitHub(
 
     try {
       const res = await putFileToGitHub(config, note.path, note.content, note.sha);
-      const updated: NoteRecord = {
-        ...note,
-        sha: res.sha,
-        status: 'synced',
-        syncError: undefined,
-        conflictRemoteContent: undefined,
-        conflictRemoteSha: undefined,
-      };
+      // 防止上传期间用户继续打字导致旧 SHA 覆盖或丢字：回读最新本地记录并继承新 SHA
+      const latestLocal = await getNote(note.path, namespace);
+      const editedInFlight =
+        latestLocal &&
+        latestLocal.status !== 'deleted' &&
+        latestLocal.updatedAt > note.updatedAt;
+      const updated: NoteRecord = editedInFlight
+        ? {
+            ...latestLocal,
+            sha: res.sha,
+            status: 'dirty',
+            syncError: undefined,
+            conflictRemoteContent: undefined,
+            conflictRemoteSha: undefined,
+          }
+        : {
+            ...note,
+            sha: res.sha,
+            status: 'synced',
+            syncError: undefined,
+            conflictRemoteContent: undefined,
+            conflictRemoteSha: undefined,
+          };
       await saveNote(updated, namespace);
       localMap.set(note.path, updated);
       summary.pushed++;

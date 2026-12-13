@@ -6,6 +6,7 @@ import {
   deleteRepoDatabase,
   getActiveDbNamespace,
   getAllNotes,
+  getNote,
   getSyncMeta,
   getWorkspaceMetaRecord,
   removeNoteRecord,
@@ -491,6 +492,7 @@ export default function App() {
     };
   }, []);
 
+
   const reloadFromDB = useCallback(async (preferredPath?: string | null) => {
     const [all, meta, wsRecord] = await Promise.all([
       getAllNotes(),
@@ -624,6 +626,17 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [config, runSync, showToast]);
 
+  // 切换应用或锁屏切入后台时，静默同步一次本地未提交的改动
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden' && config && navigator.onLine && !syncingRef.current) {
+        void runSync(config, true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, [config, runSync]);
+
   const scheduleAutoSync = useCallback(() => {
     if (!config || !navigator.onLine) return;
     if (autoSyncTimerRef.current) window.clearTimeout(autoSyncTimerRef.current);
@@ -739,10 +752,14 @@ export default function App() {
   };
 
   const handleChangeMode = async (nextMode: EditorMode) => {
-    if (mode === 'write' && nextMode !== 'write') {
+    const leavingWrite = mode === 'write' && nextMode !== 'write';
+    if (leavingWrite) {
       await finalizeAutoTitleIfNeeded(activePath);
     }
     setMode(nextMode);
+    if (leavingWrite && config && navigator.onLine) {
+      void runSync(config, true);
+    }
   };
 
   const createNoteAtPath = async (rawPath: string, initialContent = '') => {
@@ -944,20 +961,28 @@ export default function App() {
   const handleChangeContent = async (path: string, content: string) => {
     const existing = notes.find((n) => n.path === path);
     if (!existing) return;
+    const dbLatest = await getNote(path);
+    const latestSha = dbLatest?.sha ?? existing.sha;
+    const baseStatus = dbLatest?.status ?? existing.status;
     const updated: NoteRecord = {
       ...existing,
+      sha: latestSha,
       content,
       updatedAt: Date.now(),
+      syncError: undefined,
       status:
-        existing.status === 'conflict'
+        baseStatus === 'conflict'
           ? 'conflict'
-          : existing.sha
+          : latestSha
             ? 'dirty'
             : 'local-only',
     };
     setNotes((prev) => prev.map((n) => (n.path === path ? updated : n)));
     await saveNote(updated);
-    scheduleAutoSync();
+    // 编辑模式打字期间仅本地实时保存，退出编辑或切后台时再统一提交，避免边写边传引发自冲突
+    if (mode !== 'write') {
+      scheduleAutoSync();
+    }
   };
 
   const handleDeleteNote = async (path: string) => {
