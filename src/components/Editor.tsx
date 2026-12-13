@@ -419,6 +419,15 @@ export const Editor: React.FC<EditorProps> = ({
         ? '待同步'
         : '已同步';
 
+  const syncDotClass =
+    note?.status === 'conflict'
+      ? 'bg-amber-500'
+      : isSyncing
+        ? 'bg-paper-muted animate-pulse'
+        : githubConfig && note?.status === 'synced'
+          ? 'bg-emerald-500'
+          : 'bg-paper-muted/55';
+
   const currentFolderLabel = note?.path.includes('/')
     ? note.path.split('/').slice(0, -1).join('/')
     : 'one';
@@ -517,7 +526,9 @@ export const Editor: React.FC<EditorProps> = ({
                 type="button"
                 onClick={startRename}
                 className="min-w-0 truncate py-1 px-0.5 flex items-center gap-1.5 text-left"
+                title={syncBadgeLabel}
               >
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${syncDotClass}`} />
                 <span className="text-[14.5px] font-semibold truncate text-paper-ink">
                   {getNoteDisplayTitle(note.path, note.content)}
                 </span>
@@ -607,8 +618,9 @@ export const Editor: React.FC<EditorProps> = ({
               type="button"
               onClick={startRename}
               className="text-left min-w-0 truncate group flex items-center gap-1.5 px-1"
-              title="点击修改标题或移动目录"
+              title={`点击修改标题或移动目录 · ${syncBadgeLabel}`}
             >
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${syncDotClass}`} />
               {note.path.includes('/') && (
                 <span className="text-xs text-paper-muted truncate">
                   {note.path.split('/').slice(0, -1).join(' / ')} /
@@ -930,7 +942,7 @@ export const Editor: React.FC<EditorProps> = ({
                 </button>
               </div>
               <span className="hidden sm:inline text-[11px] text-paper-muted shrink-0 tabular-nums">
-                {uploadingImage ? '图片上传中...' : `${wordCount} 字 · ${syncBadgeLabel}`}
+                {uploadingImage ? '图片上传中...' : `${wordCount} 字`}
               </span>
             </div>
           </div>
@@ -964,18 +976,6 @@ export const Editor: React.FC<EditorProps> = ({
               <footer className="mt-12 pt-4 border-t border-paper-border flex items-center justify-between text-[11.5px] text-paper-muted tabular-nums">
                 <span>
                   {wordCount} 字 · 约 {readingMinutes} 分钟 · {currentFolderLabel}
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      syncBadgeLabel === '已同步'
-                        ? 'bg-emerald-500'
-                        : syncBadgeLabel === '待同步'
-                          ? 'bg-paper-accent'
-                          : 'bg-paper-muted'
-                    }`}
-                  />
-                  {syncBadgeLabel}
                 </span>
               </footer>
             </div>
