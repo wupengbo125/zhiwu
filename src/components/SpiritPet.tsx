@@ -47,11 +47,25 @@ type PerchKind = 'dock' | 'fab' | 'toolbar' | 'btn' | 'bar' | 'card' | 'corner';
 interface PerchCandidate {
   kind: PerchKind;
   el: HTMLElement | null;
-  ratio: number; // 0..1 along element's top edge (or corner index when el is null)
+  ratio: number;
   cornerIndex?: number;
   x: number;
   y: number;
   weight: number;
+}
+
+type SegmentMode = 'walk' | 'climb' | 'hop' | 'swim' | 'fly';
+
+interface MoveSegment {
+  mode: SegmentMode;
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  ctrlX: number;
+  ctrlY: number;
+  duration: number;
+  wallSide?: 'left' | 'right';
 }
 
 const PERCH_WEIGHT: Record<PerchKind, number> = {
@@ -73,18 +87,18 @@ function computeCornerCoords(
   const isMobile = vw < 768;
   const topY = isMobile ? 64 : 58;
   const bottomY = Math.max(topY + 40, vh - petSize - (isMobile ? 92 : 24));
-  const leftX = 14;
-  const rightX = Math.max(14, vw - petSize - 16);
+  const leftX = 12;
+  const rightX = Math.max(12, vw - petSize - 14);
 
   switch (cornerIndex) {
     case 0:
-      return { x: rightX, y: bottomY }; // bottom-right
+      return { x: rightX, y: bottomY };
     case 1:
-      return { x: leftX, y: bottomY }; // bottom-left
+      return { x: leftX, y: bottomY };
     case 2:
-      return { x: rightX, y: topY }; // top-right
+      return { x: rightX, y: topY };
     default:
-      return { x: leftX, y: topY }; // top-left
+      return { x: leftX, y: topY };
   }
 }
 
@@ -103,7 +117,6 @@ function computeAnchorCoords(
 
   if (!el.isConnected) return null;
   const rect = el.getBoundingClientRect();
-  // Must be visible on screen with enough room above its top edge for the spirit
   if (
     rect.width < 32 ||
     rect.height < 18 ||
@@ -117,7 +130,6 @@ function computeAnchorCoords(
 
   const kind = (el.getAttribute('data-spirit-perch') as PerchKind) || 'card';
 
-  // Small circular/compact buttons: sit centered right on top of the button
   if (kind === 'fab' || rect.width <= petSize + 24) {
     const cx = rect.left + rect.width * 0.5 - petSize * 0.5;
     const x = Math.min(Math.max(8, cx), Math.max(8, vw - petSize - 8));
@@ -143,8 +155,6 @@ function computeAnchorCoords(
 
 function discoverPerches(petSize: number): PerchCandidate[] {
   const candidates: PerchCandidate[] = [];
-
-  // If a modal (e.g. Desktop Settings) is open, only target perches on/inside the modal + screen corners
   const activeModal = document.querySelector<HTMLElement>('[data-spirit-modal="true"]');
   const scopeRoot: ParentNode = activeModal ?? document;
 
@@ -167,7 +177,6 @@ function discoverPerches(petSize: number): PerchCandidate[] {
     } else if (rawKind === 'dock' || rawKind === 'toolbar') {
       ratios = rect.width >= 200 ? [0.14, 0.5, 0.86] : [0.22, 0.78];
     } else {
-      // Wide bars & cards: perch cleanly near the left or right rim so center labels stay clear
       ratios = [0.1, 0.9];
     }
 
@@ -187,7 +196,6 @@ function discoverPerches(petSize: number): PerchCandidate[] {
     }
   }
 
-  // Always include the 4 real screen safe corners so the spirit can roam the whole screen
   for (let i = 0; i < 4; i++) {
     const c = computeCornerCoords(i, petSize);
     candidates.push({
@@ -214,11 +222,170 @@ function pickWeighted(pool: PerchCandidate[]): PerchCandidate {
   return pool[pool.length - 1];
 }
 
+function easeInOutSine(t: number): number {
+  return -(Math.cos(Math.PI * t) - 1) / 2;
+}
+
+function easeOutCubic(t: number): number {
+  return 1 - Math.pow(1 - t, 3);
+}
+
 /**
- * 全屏智能落脚灵宠引擎：
- * - 全屏自由飞翔，可落在底部 Dock、圆形写字按钮、功能按钮、搜索栏、分组卡片顶边、设置页元素及屏幕四角
- * - Dock 与主按钮拥有高权重，优先落到顺眼的位置
- * - 实时绑定当前落脚 DOM，页面滚动或缩放不会悬空脱锚；若原落脚元素滚出屏幕，自动优雅起飞换新落脚点
+ * 按物种生态构建自然移动轨迹：
+ * - ground（猫/狐/鹿）：同层慢走或轻跳；跨高度先走到最近屏幕边框 -> 贴边慢爬上下 -> 走到落脚点
+ * - swim（水母/锦鲤/灵龟/灵鲸）：把整屏当大海，超慢优雅大弧度游弋，绝不跳跃
+ * - fly（鸟/蝶/鹤/龙/天马）：舒缓滑翔 + 软着陆停枝，告别“嗖一下”瞬移
+ */
+function buildRoute(
+  motion: 'ground' | 'swim' | 'fly',
+  calm: boolean,
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+  petSize: number
+): MoveSegment[] {
+  const vw = window.innerWidth;
+  const dist = Math.hypot(toX - fromX, toY - fromY);
+
+  if (motion === 'swim') {
+    const speed = calm ? 44 : 54;
+    const duration = Math.min(7.2, Math.max(2.2, dist / speed));
+    const sway = (Math.random() > 0.5 ? 1 : -1) * Math.min(90, Math.max(28, dist * 0.25));
+    const ctrlX = Math.min(Math.max(12, (fromX + toX) * 0.5 + sway * 0.45), vw - petSize - 12);
+    const ctrlY = Math.max(54, (fromY + toY) * 0.5 - Math.abs(sway) * 0.35);
+    return [
+      {
+        mode: 'swim',
+        fromX,
+        fromY,
+        toX,
+        toY,
+        ctrlX,
+        ctrlY,
+        duration,
+      },
+    ];
+  }
+
+  if (motion === 'fly') {
+    const speed = calm ? 82 : 102;
+    const duration = Math.min(5.2, Math.max(1.7, dist / speed));
+    const lift = Math.min(110, Math.max(38, dist * 0.3));
+    const ctrlX = (fromX + toX) * 0.5;
+    const ctrlY = Math.max(46, Math.min(fromY, toY) - lift);
+    return [
+      {
+        mode: 'fly',
+        fromX,
+        fromY,
+        toX,
+        toY,
+        ctrlX,
+        ctrlY,
+        duration,
+      },
+    ];
+  }
+
+  // GROUND (cat / fox / deer): never rocket-jump vertically across the whole screen
+  const dy = Math.abs(toY - fromY);
+  const dx = Math.abs(toX - fromX);
+
+  // Same horizontal ledge -> calm stroll
+  if (dy <= 16) {
+    const duration = Math.max(0.9, dx / 78);
+    return [
+      {
+        mode: 'walk',
+        fromX,
+        fromY,
+        toX,
+        toY,
+        ctrlX: (fromX + toX) * 0.5,
+        ctrlY: (fromY + toY) * 0.5,
+        duration,
+      },
+    ];
+  }
+
+  // Nearby low step (e.g. Dock <-> adjacent FAB button) -> gentle low hop
+  if (dy <= 72 && dx <= 190) {
+    const duration = Math.max(0.85, dist / 95);
+    return [
+      {
+        mode: 'hop',
+        fromX,
+        fromY,
+        toX,
+        toY,
+        ctrlX: (fromX + toX) * 0.5,
+        ctrlY: Math.max(48, Math.min(fromY, toY) - Math.min(34, Math.max(18, dy * 0.45))),
+        duration,
+      },
+    ];
+  }
+
+  // Large elevation change -> walk to nearest screen border, climb along the frame, then walk onto ledge
+  const leftDist = fromX + toX;
+  const rightDist = vw - petSize - fromX + (vw - petSize - toX);
+  const wallSide: 'left' | 'right' = leftDist <= rightDist ? 'left' : 'right';
+  const edgeX = wallSide === 'left' ? 4 : Math.max(4, vw - petSize - 4);
+
+  const segments: MoveSegment[] = [];
+
+  // 1. Walk to border
+  const d1 = Math.abs(edgeX - fromX);
+  if (d1 > 10) {
+    segments.push({
+      mode: 'walk',
+      fromX,
+      fromY,
+      toX: edgeX,
+      toY: fromY,
+      ctrlX: (fromX + edgeX) * 0.5,
+      ctrlY: fromY,
+      duration: Math.max(0.7, d1 / 82),
+    });
+  }
+
+  // 2. Climb up or down along the screen border
+  const d2 = Math.abs(toY - fromY);
+  segments.push({
+    mode: 'climb',
+    fromX: edgeX,
+    fromY,
+    toX: edgeX,
+    toY,
+    ctrlX: edgeX,
+    ctrlY: (fromY + toY) * 0.5,
+    duration: Math.max(1.2, d2 / 58),
+    wallSide,
+  });
+
+  // 3. Walk from border onto the target perch
+  const d3 = Math.abs(toX - edgeX);
+  if (d3 > 10) {
+    segments.push({
+      mode: 'walk',
+      fromX: edgeX,
+      fromY: toY,
+      toX,
+      toY,
+      ctrlX: (edgeX + toX) * 0.5,
+      ctrlY: toY,
+      duration: Math.max(0.7, d3 / 82),
+    });
+  }
+
+  return segments;
+}
+
+/**
+ * 生态拟真全屏灵宠引擎：
+ * - 猫/狐/鹿：同层漫步或轻跳，跨高低落脚点沿屏幕左右边框自然攀爬，绝不违背物理乱飞
+ * - 水母/锦鲤/灵龟/灵鲸：把整片屏幕当成大海，超慢速舒缓游弋（水母带轻柔脉冲浮游），绝不蹦跳
+ * - 鸟/蝶/鹤/青鸾/应龙：慢速优雅滑翔并软着陆停在 Dock、按钮、设置项或四角边沿
  */
 export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
   spirit,
@@ -234,9 +401,10 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
     y: 120,
     facing: 1 as 1 | -1,
     tilt: 0,
-    action: 'sit' as 'fly' | 'sit' | 'jump',
+    row: 1,
     frame: 0,
-    airborne: 0,
+    shadowScale: 1,
+    shadowOpacity: 0.24,
     ready: false,
   });
 
@@ -245,26 +413,20 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
     y: 120,
     facing: 1 as 1 | -1,
     tilt: 0,
-    action: 'sit' as 'fly' | 'sit' | 'jump',
+    state: 'sit' as 'sit' | 'move' | 'playfulHop',
     frame: 0,
     frameAcc: 0,
     timer: 0,
-    sitDuration: 10,
+    sitDuration: 12,
     anchorEl: null as HTMLElement | null,
     anchorRatio: 0.85,
     anchorCorner: 0 as number | undefined,
     targetEl: null as HTMLElement | null,
     targetRatio: 0.85,
     targetCorner: 0 as number | undefined,
-    // Quadratic Bezier flight points
-    t: 0,
-    duration: 1.5,
-    p0x: 24,
-    p0y: 120,
-    p1x: 120,
-    p1y: 60,
-    p2x: 200,
-    p2y: 200,
+    segments: [] as MoveSegment[],
+    segIdx: 0,
+    segT: 0,
     initialized: false,
   });
 
@@ -281,48 +443,39 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
     }
 
     if (preferFar) {
-      const far = all.filter((p) => Math.hypot(p.x - s.x, p.y - s.y) > 65);
+      const far = all.filter((p) => Math.hypot(p.x - s.x, p.y - s.y) > 70);
       if (far.length > 0) return pickWeighted(far);
     }
     return pickWeighted(all);
   };
 
-  const flyToPerch = (target: PerchCandidate) => {
+  const startRouteToPerch = (target: PerchCandidate) => {
     const s = simRef.current;
     const dist = Math.hypot(target.x - s.x, target.y - s.y);
 
-    if (dist < 12) {
+    if (dist < 14) {
       s.anchorEl = target.el;
       s.anchorRatio = target.ratio;
       s.anchorCorner = target.cornerIndex;
       s.x = target.x;
       s.y = target.y;
-      s.action = 'sit';
+      s.state = 'sit';
       s.timer = 0;
-      s.sitDuration = quietMode ? 14 + Math.random() * 10 : 8 + Math.random() * 6;
+      s.sitDuration = quietMode ? 15 + Math.random() * 10 : 10 + Math.random() * 8;
       return;
     }
 
     s.targetEl = target.el;
     s.targetRatio = target.ratio;
     s.targetCorner = target.cornerIndex;
-    s.p0x = s.x;
-    s.p0y = s.y;
-    s.p2x = target.x;
-    s.p2y = target.y;
-
-    const arcLift = Math.min(130, Math.max(44, dist * 0.34));
-    s.p1x = (s.p0x + s.p2x) * 0.5;
-    s.p1y = Math.max(12, Math.min(s.p0y, s.p2y) - arcLift);
-
-    s.facing = target.x >= s.x ? 1 : -1;
-    s.t = 0;
-    s.duration = Math.min(2.1, Math.max(0.85, dist / (opt.calm ? 175 : 225)));
-    s.action = 'fly';
+    s.segments = buildRoute(opt.motion, !!opt.calm, s.x, s.y, target.x, target.y, petSize);
+    s.segIdx = 0;
+    s.segT = 0;
+    s.state = 'move';
     s.timer = 0;
   };
 
-  // Initial placement & graceful re-perch when switching screens / modals
+  // Initial placement & graceful transition when switching screens / spirit
   useEffect(() => {
     if (!visible) return;
     const timer = window.setTimeout(() => {
@@ -337,26 +490,25 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
         s.anchorRatio = target.ratio;
         s.anchorCorner = target.cornerIndex;
         s.initialized = true;
-        s.action = 'sit';
+        s.state = 'sit';
         s.timer = 0;
-        s.sitDuration = quietMode ? 14 : 9;
+        s.sitDuration = opt.motion === 'swim' ? 5 : quietMode ? 14 : 10;
         setRender((prev) => ({
           ...prev,
           x: target.x,
           y: target.y,
-          action: 'sit',
-          airborne: 0,
+          row: 1,
           ready: true,
         }));
       } else {
-        flyToPerch(target);
+        startRouteToPerch(target);
       }
     }, 160);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, sceneKey, spirit, quietMode]);
 
-  // 60fps animation loop with live DOM anchor tracking
+  // 60fps ecological motion loop
   useEffect(() => {
     if (!visible) return;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
@@ -376,88 +528,194 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
       s.timer += dt;
       s.frameAcc += dt;
 
-      const fps = s.action === 'sit' ? 5.5 : opt.calm ? 8.5 : 11;
+      const curSeg = s.state === 'move' ? s.segments[s.segIdx] : null;
+      const fps =
+        s.state === 'sit'
+          ? opt.motion === 'swim'
+            ? 4.2
+            : 4.8
+          : curSeg?.mode === 'swim'
+            ? opt.pulse
+              ? 5.2
+              : 6.5
+            : curSeg?.mode === 'climb'
+              ? 7.5
+              : opt.calm
+                ? 7.5
+                : 9.5;
+
       if (s.frameAcc >= 1 / fps) {
         s.frameAcc = 0;
         s.frame = (s.frame + 1) % 4;
       }
 
-      let airborne = 0;
       let yOffset = 0;
+      let row = 1; // 0 = move/fly/swim, 1 = sit/rest, 2 = hop/playful
+      let shadowScale = 1;
+      let shadowOpacity = 0.25;
 
-      if (s.action === 'jump') {
+      if (s.state === 'playfulHop') {
+        // Only ground creatures do a playful little hop when tapped
         const live = computeAnchorCoords(s.anchorEl, s.anchorRatio, petSize, s.anchorCorner);
         if (live) {
           s.x = live.x;
           s.y = live.y;
         }
-        const p = Math.min(1, s.timer / 0.48);
+        const p = Math.min(1, s.timer / 0.5);
         const hop = Math.sin(p * Math.PI);
-        yOffset = -hop * 20;
-        airborne = hop;
+        yOffset = -hop * 16;
+        row = 2;
         s.tilt = 0;
-        if (s.timer >= 0.48) {
+        shadowScale = Math.max(0.55, 1 - hop * 0.4);
+        shadowOpacity = Math.max(0.08, 0.25 - hop * 0.14);
+
+        if (s.timer >= 0.5) {
           const next = chooseNextPerch(true, false);
-          if (next) flyToPerch(next);
+          if (next) startRouteToPerch(next);
           else {
-            s.action = 'sit';
+            s.state = 'sit';
             s.timer = 0;
           }
         }
-      } else if (s.action === 'fly') {
-        const liveDest = computeAnchorCoords(s.targetEl, s.targetRatio, petSize, s.targetCorner);
-        if (liveDest) {
-          s.p2x = liveDest.x;
-          s.p2y = liveDest.y;
+      } else if (s.state === 'move' && curSeg) {
+        // Keep final destination synced to live DOM element
+        const isLastSeg = s.segIdx === s.segments.length - 1;
+        if (isLastSeg) {
+          const liveDest = computeAnchorCoords(
+            s.targetEl,
+            s.targetRatio,
+            petSize,
+            s.targetCorner
+          );
+          if (liveDest) {
+            curSeg.toX = liveDest.x;
+            curSeg.toY = liveDest.y;
+          }
         }
 
-        s.t = Math.min(1, s.t + dt / s.duration);
-        const u = s.t < 0.5 ? 4 * s.t * s.t * s.t : 1 - Math.pow(-2 * s.t + 2, 3) / 2;
-        const inv = 1 - u;
+        s.segT = Math.min(1, s.segT + dt / Math.max(0.25, curSeg.duration));
 
-        const nextX = inv * inv * s.p0x + 2 * inv * u * s.p1x + u * u * s.p2x;
-        const nextY = inv * inv * s.p0y + 2 * inv * u * s.p1y + u * u * s.p2y;
+        // Species-appropriate easing (never jerky or bullet-fast)
+        let u = easeInOutSine(s.segT);
+        if (curSeg.mode === 'swim' && opt.pulse) {
+          // Gentle jellyfish umbrella pulse: subtle surge and glide
+          u = Math.min(1, Math.max(0, s.segT + 0.032 * Math.sin(s.segT * Math.PI * 6)));
+        } else if (curSeg.mode === 'fly' && s.segT > 0.72) {
+          // Soft gentle landing flare for birds/butterflies
+          const tail = (s.segT - 0.72) / 0.28;
+          u = 0.78 + 0.22 * easeOutCubic(tail);
+        }
+
+        const inv = 1 - u;
+        let nextX = inv * inv * curSeg.fromX + 2 * inv * u * curSeg.ctrlX + u * u * curSeg.toX;
+        let nextY = inv * inv * curSeg.fromY + 2 * inv * u * curSeg.ctrlY + u * u * curSeg.toY;
+
+        // Subtle organic wave for swimming creatures
+        if (curSeg.mode === 'swim') {
+          nextY += Math.sin(s.segT * Math.PI * 2) * (opt.pulse ? 9 : 12);
+        }
 
         const dx = nextX - s.x;
         const dy = nextY - s.y;
         s.x = nextX;
         s.y = nextY;
-        if (Math.abs(dx) > 0.2) s.facing = dx >= 0 ? 1 : -1;
-        s.tilt = Math.max(-13, Math.min(13, (dy / (Math.abs(dx) + 6)) * 11 * s.facing));
-        airborne = Math.sin(u * Math.PI);
 
-        if (s.t >= 1) {
-          s.x = s.p2x;
-          s.y = s.p2y;
-          s.anchorEl = s.targetEl;
-          s.anchorRatio = s.targetRatio;
-          s.anchorCorner = s.targetCorner;
-          s.tilt = 0;
-          s.action = 'sit';
-          s.timer = 0;
-          s.sitDuration = quietMode ? 14 + Math.random() * 10 : 8 + Math.random() * 6;
+        if (curSeg.mode === 'climb') {
+          // Cling adorably to the screen edge while climbing up or sliding down
+          s.facing = curSeg.wallSide === 'left' ? 1 : -1;
+          const goingUp = curSeg.toY < curSeg.fromY;
+          const wallTilt = curSeg.wallSide === 'left' ? (goingUp ? -28 : 24) : goingUp ? 28 : -24;
+          s.tilt = wallTilt + Math.sin(s.timer * 8) * 3;
+          row = 0;
+          shadowScale = 0.45;
+          shadowOpacity = 0.08;
+        } else if (curSeg.mode === 'walk') {
+          if (Math.abs(dx) > 0.15) s.facing = dx >= 0 ? 1 : -1;
+          s.tilt = Math.sin(s.timer * 9) * 2.2;
+          yOffset = -Math.abs(Math.sin(s.timer * 9)) * 2;
+          row = 0;
+          shadowScale = 0.94;
+          shadowOpacity = 0.24;
+        } else if (curSeg.mode === 'hop') {
+          if (Math.abs(dx) > 0.15) s.facing = dx >= 0 ? 1 : -1;
+          const arc = Math.sin(u * Math.PI);
+          s.tilt = Math.max(-10, Math.min(10, (dy / (Math.abs(dx) + 8)) * 7 * s.facing));
+          row = 2;
+          shadowScale = Math.max(0.5, 1 - arc * 0.45);
+          shadowOpacity = Math.max(0.08, 0.24 - arc * 0.15);
+        } else if (curSeg.mode === 'swim') {
+          if (Math.abs(dx) > 0.15) s.facing = dx >= 0 ? 1 : -1;
+          // Gentle aquatic drift angle (jellyfish stays nearly upright)
+          s.tilt = opt.pulse
+            ? Math.max(-7, Math.min(7, dx * 2.2))
+            : Math.max(-11, Math.min(11, (dy / (Math.abs(dx) + 10)) * 9 * s.facing));
+          row = 0;
+          shadowScale = 0.58;
+          shadowOpacity = 0.11;
+        } else {
+          // fly
+          if (Math.abs(dx) > 0.15) s.facing = dx >= 0 ? 1 : -1;
+          const arc = Math.sin(u * Math.PI);
+          s.tilt = Math.max(-12, Math.min(12, (dy / (Math.abs(dx) + 10)) * 9 * s.facing));
+          row = 0;
+          shadowScale = Math.max(0.42, 1 - arc * 0.48);
+          shadowOpacity = Math.max(0.08, 0.24 - arc * 0.16);
+        }
+
+        if (s.segT >= 1) {
+          s.x = curSeg.toX;
+          s.y = curSeg.toY;
+          if (s.segIdx + 1 < s.segments.length) {
+            s.segIdx += 1;
+            s.segT = 0;
+          } else {
+            // Arrived cleanly at perch
+            s.anchorEl = s.targetEl;
+            s.anchorRatio = s.targetRatio;
+            s.anchorCorner = s.targetCorner;
+            s.tilt = 0;
+            s.state = 'sit';
+            s.timer = 0;
+            // Swimming creatures pause briefly then keep gently exploring the "ocean";
+            // Birds & cats settle comfortably on their perch for longer
+            s.sitDuration =
+              opt.motion === 'swim'
+                ? quietMode
+                  ? 7 + Math.random() * 5
+                  : 3.5 + Math.random() * 3.5
+                : quietMode
+                  ? 16 + Math.random() * 10
+                  : 10 + Math.random() * 8;
+          }
         }
       } else {
-        // Seated: stick smoothly to the anchored button / Dock / card / corner
+        // Seated / hovering at current anchor
         const live = computeAnchorCoords(s.anchorEl, s.anchorRatio, petSize, s.anchorCorner);
         if (live) {
           s.x = live.x;
           s.y = live.y;
         } else {
-          // Anchored element scrolled out of view or closed -> take off to a visible perch
           const next = chooseNextPerch(false, true);
-          if (next) flyToPerch(next);
+          if (next) startRouteToPerch(next);
         }
 
         s.tilt = 0;
-        if (opt.motion === 'fly') {
-          yOffset = Math.sin(s.timer * 2.4) * 2.8 - 2;
-          airborne = 0.22;
+        row = opt.motion === 'swim' ? 0 : 1;
+
+        if (opt.motion === 'swim') {
+          // Gentle underwater buoyancy bob (never hopping!)
+          yOffset = Math.sin(s.timer * (opt.pulse ? 1.7 : 1.3)) * 4.5 - 3;
+          s.tilt = Math.sin(s.timer * 1.1) * 2.5;
+          shadowScale = 0.62;
+          shadowOpacity = 0.12;
+        } else {
+          shadowScale = 1;
+          shadowOpacity = 0.26;
         }
 
         if (s.timer >= s.sitDuration) {
           const next = chooseNextPerch(true, false);
-          if (next) flyToPerch(next);
+          if (next) startRouteToPerch(next);
           else {
             s.timer = 0;
             s.sitDuration = 10;
@@ -470,9 +728,10 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
         y: s.y + yOffset,
         facing: s.facing,
         tilt: s.tilt,
-        action: s.action,
+        row,
         frame: s.frame,
-        airborne,
+        shadowScale,
+        shadowOpacity,
         ready: true,
       });
 
@@ -482,13 +741,22 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, spirit, opt.calm, opt.motion, quietMode]);
+  }, [visible, spirit, opt.calm, opt.motion, opt.pulse, quietMode]);
 
   if (!visible || !render.ready) return null;
 
-  const row = render.action === 'sit' ? 1 : render.action === 'jump' ? 2 : 0;
-  const shadowScale = Math.max(0.42, 1 - render.airborne * 0.48);
-  const shadowOpacity = Math.max(0.08, 0.28 - render.airborne * 0.18);
+  const handleTap = () => {
+    const s = simRef.current;
+    if (opt.motion === 'ground') {
+      // Cats/foxes/deer do a cute little hop, then walk/climb to a new perch
+      s.state = 'playfulHop';
+      s.timer = 0;
+    } else {
+      // Jellyfish/fish/birds NEVER jump — they smoothly glide or fly off to a new spot
+      const next = chooseNextPerch(true, false);
+      if (next) startRouteToPerch(next);
+    }
+  };
 
   return (
     <div className="fixed inset-0 pointer-events-none z-[60]" aria-hidden="true">
@@ -499,11 +767,8 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
           height: petSize,
           transform: `translate3d(${render.x.toFixed(1)}px, ${render.y.toFixed(1)}px, 0)`,
         }}
-        onClick={() => {
-          simRef.current.action = 'jump';
-          simRef.current.timer = 0;
-        }}
-        title={`${opt.label}（点一下换个地方落脚）`}
+        onClick={handleTap}
+        title={`${opt.label}（点一下换个地方）`}
       >
         <div
           className="absolute left-1/2 bottom-[3px] -translate-x-1/2 rounded-full pointer-events-none"
@@ -512,13 +777,13 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
             height: 7,
             background:
               'radial-gradient(ellipse at center, rgba(20, 24, 34, 0.52) 0%, rgba(20, 24, 34, 0) 72%)',
-            opacity: shadowOpacity,
-            transform: `translateX(-50%) scale(${shadowScale.toFixed(2)})`,
+            opacity: render.shadowOpacity,
+            transform: `translateX(-50%) scale(${render.shadowScale.toFixed(2)})`,
           }}
         />
         <SpiritSprite
           spirit={spirit}
-          row={row}
+          row={render.row}
           col={render.frame}
           size={petSize}
           facing={render.facing}
