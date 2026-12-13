@@ -819,11 +819,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <SpringPopover
         open={!!menuFolder}
         anchor={menuFolder?.anchor ?? null}
-        width={208}
+        width={216}
         onClose={closeFolderMenu}
       >
         {menuFolder && (
-          <div className="py-1.5 text-[14.5px] font-medium text-paper-ink select-none">
+          <div className="py-2 text-[15px] font-medium text-paper-ink select-none">
             <button
               type="button"
               onClick={() => {
@@ -833,7 +833,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 setCollapsed((prev) => ({ ...prev, [folderPath]: false }));
                 onCreateNote(folderPath);
               }}
-              className="w-full flex items-center gap-3 px-4 h-[44px] hover:bg-paper-sub/70 active:bg-paper-sub transition text-left"
+              className="w-full flex items-center gap-3 px-4 h-[44px] hover:bg-black/[0.045] active:bg-black/[0.085] transition text-left"
             >
               <FilePlus className="w-[17px] h-[17px] text-paper-muted shrink-0" strokeWidth={1.85} />
               <span>新建笔记</span>
@@ -848,13 +848,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 setSubFolderInput('');
                 setCreatingFolderParent(targetNode);
               }}
-              className="w-full flex items-center gap-3 px-4 h-[44px] hover:bg-paper-sub/70 active:bg-paper-sub transition text-left"
+              className="w-full flex items-center gap-3 px-4 h-[44px] hover:bg-black/[0.045] active:bg-black/[0.085] transition text-left"
             >
               <FolderPlus className="w-[17px] h-[17px] text-paper-muted shrink-0" strokeWidth={1.85} />
               <span>新建目录</span>
             </button>
 
-            <div className="my-1 mx-3.5 h-px bg-paper-border/80" />
+            <div className="my-1.5 mx-4 h-px bg-paper-border" />
 
             <button
               type="button"
@@ -863,7 +863,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 closeFolderMenu();
                 onTogglePinFolder(path);
               }}
-              className="w-full flex items-center gap-3 px-4 h-[44px] hover:bg-paper-sub/70 active:bg-paper-sub transition text-left"
+              className="w-full flex items-center gap-3 px-4 h-[44px] hover:bg-black/[0.045] active:bg-black/[0.085] transition text-left"
             >
               {menuFolderPinned ? (
                 <>
@@ -886,7 +886,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 closeFolderMenu();
                 onReorderFolder(node.path, 'up', siblingPaths);
               }}
-              className="w-full flex items-center gap-3 px-4 h-[44px] hover:bg-paper-sub/70 active:bg-paper-sub transition text-left disabled:opacity-35 disabled:pointer-events-none"
+              className="w-full flex items-center gap-3 px-4 h-[44px] hover:bg-black/[0.045] active:bg-black/[0.085] transition text-left disabled:opacity-35 disabled:pointer-events-none"
             >
               <ArrowUp className="w-[17px] h-[17px] text-paper-muted shrink-0" strokeWidth={1.85} />
               <span>上移</span>
@@ -902,7 +902,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 closeFolderMenu();
                 onReorderFolder(node.path, 'down', siblingPaths);
               }}
-              className="w-full flex items-center gap-3 px-4 h-[44px] hover:bg-paper-sub/70 active:bg-paper-sub transition text-left disabled:opacity-35 disabled:pointer-events-none"
+              className="w-full flex items-center gap-3 px-4 h-[44px] hover:bg-black/[0.045] active:bg-black/[0.085] transition text-left disabled:opacity-35 disabled:pointer-events-none"
             >
               <ArrowDown className="w-[17px] h-[17px] text-paper-muted shrink-0" strokeWidth={1.85} />
               <span>下移</span>
@@ -910,7 +910,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             {menuFolder.node.path !== 'one' && (
               <>
-                <div className="my-1 mx-3.5 h-px bg-paper-border/80" />
+                <div className="my-1.5 mx-4 h-px bg-paper-border" />
                 <button
                   type="button"
                   onClick={() => {
