@@ -562,7 +562,7 @@ export const Editor: React.FC<EditorProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <div className="flex items-center rounded-lg bg-paper-sub/85 p-0.5">
+          <div data-spirit-perch="bar" className="flex items-center rounded-lg bg-paper-sub/85 p-0.5">
             <button
               type="button"
               onClick={() => onChangeMode('read')}
@@ -797,7 +797,7 @@ export const Editor: React.FC<EditorProps> = ({
                 dangerouslySetInnerHTML={{ __html: renderedHtml }}
               />
 
-              <footer className="mt-14 pt-5 border-t border-paper-border/70 flex items-center justify-between text-[11.5px] text-paper-muted/75 tabular-nums">
+              <footer data-spirit-perch="card" className="mt-14 pt-5 border-t border-paper-border/70 flex items-center justify-between text-[11.5px] text-paper-muted/75 tabular-nums">
                 <span>
                   {wordCount} 字 · 约 {readingMinutes} 分钟
                 </span>

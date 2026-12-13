@@ -805,6 +805,7 @@ export default function App() {
             className="pointer-events-auto btn-primary w-[54px] h-[54px] !rounded-full flex items-center justify-center shrink-0"
             style={{ boxShadow: 'var(--paper-dock-shadow)' }}
             aria-label="新建笔记"
+            data-spirit-perch="fab"
           >
             <PenLine className="w-5 h-5" />
           </button>

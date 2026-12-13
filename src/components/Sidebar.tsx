@@ -475,7 +475,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
 
           {/* Clean iOS-style Recessed Search Bar */}
-          <div className="relative flex items-center">
+          <div className="relative flex items-center" data-spirit-perch="bar">
             <Search className="w-4 h-4 absolute left-3.5 text-paper-muted/80 pointer-events-none" />
             <input
               type="text"
@@ -554,7 +554,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <Star className="w-3 h-3 text-paper-accent fill-current" />
                     <span>置顶收藏</span>
                   </div>
-                  <div className="rounded-2xl bg-paper-surface border border-paper-border overflow-hidden divide-y divide-paper-border">
+                  <div data-spirit-perch="card" className="rounded-2xl bg-paper-surface border border-paper-border overflow-hidden divide-y divide-paper-border">
                     {pinnedNotes.map((note) => (
                       <button
                         key={`pin-${note.path}`}
@@ -589,7 +589,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     还没有笔记，点右下角写字按钮开始记录
                   </div>
                 ) : (
-                  <div className="rounded-2xl bg-paper-surface border border-paper-border overflow-hidden divide-y divide-paper-border">
+                  <div data-spirit-perch="card" className="rounded-2xl bg-paper-surface border border-paper-border overflow-hidden divide-y divide-paper-border">
                     {tree.map((node) => renderMobileNode(node, 0))}
                   </div>
                 )}
@@ -633,6 +633,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
           <button
             type="button"
+            data-spirit-perch="btn"
             onClick={() => onCreateNote(activeFolder ?? undefined)}
             className="btn-primary flex items-center gap-1 px-2.5 h-8 text-xs font-semibold"
             title={activeFolder ? `在「${activeFolder}」下新建笔记` : '新建笔记'}
@@ -664,7 +665,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Search Bar */}
       <div className="px-3 pb-3 space-y-2">
-        <div className="relative flex items-center">
+        <div className="relative flex items-center" data-spirit-perch="bar">
           <Search className="w-3.5 h-3.5 absolute left-3 text-paper-muted pointer-events-none" />
           <input
             type="text"

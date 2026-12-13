@@ -224,7 +224,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div data-spirit-perch="card" className="grid grid-cols-2 gap-2">
               {visibleSkins.map((opt) => {
                 const active = skin === opt.key;
                 return (
@@ -273,7 +273,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-4 gap-1.5">
+            <div data-spirit-perch="card" className="grid grid-cols-4 gap-1.5">
               {SPIRIT_OPTIONS.map((opt) => {
                 const active = spirit === opt.key;
                 return (
@@ -365,6 +365,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
           <div className="pt-3 border-t border-paper-border">
             <div
              
+              data-spirit-perch="card"
               className="rounded-xl bg-paper-sub/70 border border-paper-border p-3 flex items-center justify-between gap-3"
             >
               <div className="min-w-0">
@@ -520,6 +521,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, ...props 
     onClick={onClose}
   >
     <div
+      data-spirit-modal="true"
+      data-spirit-perch="card"
       className="w-full max-w-md max-h-[88dvh] flex flex-col rounded-2xl panel-card overflow-hidden"
       onClick={(e) => e.stopPropagation()}
     >
