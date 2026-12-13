@@ -383,20 +383,13 @@ export const Editor: React.FC<EditorProps> = ({
   return (
     <div className="flex-1 flex flex-col min-h-[100dvh] md:h-full min-w-0">
       {/* ====================================================================
-          MOBILE FIXED SOLID TOP BAR (100% Opaque — ZERO iOS 26 Blur!)
+          MOBILE FIXED SOLID TOP BAR (100% Opaque — Zero Duplicate Actions!)
+          Read Mode: Title + Sync/More (Directory & Write live ONLY in bottom dock)
+          Write Mode: Title + Done + More
           ==================================================================== */}
       <header className="md:hidden fixed top-0 left-0 right-0 z-40 zhiwu-mobile-header">
-        <div className="px-3 pb-2.5 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 min-w-0 flex-1">
-            <button
-              type="button"
-              onClick={onOpenMobileMenu}
-              className="w-10 h-10 flex items-center justify-center rounded-xl text-paper-ink active:bg-paper-sub shrink-0"
-              aria-label="打开目录"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-
+        <div className="px-4 pb-2.5 flex items-center justify-between gap-2 min-h-[44px]">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             {isRenaming ? (
               <div className="flex items-center gap-1.5 flex-1 min-w-0">
                 <input
@@ -425,40 +418,44 @@ export const Editor: React.FC<EditorProps> = ({
               <button
                 type="button"
                 onClick={startRename}
-                className="text-left min-w-0 truncate py-1"
+                className="text-left min-w-0 truncate py-1 flex items-center gap-1.5"
               >
-                <span className="text-[15px] font-semibold truncate text-paper-ink block">
+                <span className="text-[15px] font-semibold truncate text-paper-ink">
                   {getNoteDisplayTitle(note.path)}
                 </span>
+                {isPinned && <Star className="w-3.5 h-3.5 text-paper-accent fill-current shrink-0" />}
               </button>
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => onChangeMode(mode === 'write' ? 'read' : 'write')}
-              className={`h-9 px-3.5 text-xs font-semibold flex items-center gap-1.5 ${
-                mode === 'write' ? 'btn-primary' : 'btn-ghost'
-              }`}
-            >
-              {mode === 'write' ? (
-                <>
-                  <Check className="w-3.5 h-3.5" />
-                  <span>完成</span>
-                </>
-              ) : (
-                <>
-                  <Edit3 className="w-3.5 h-3.5" />
-                  <span>写作</span>
-                </>
-              )}
-            </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {mode === 'write' ? (
+              <button
+                type="button"
+                onClick={() => onChangeMode('read')}
+                className="btn-primary h-9 px-3.5 text-xs font-semibold flex items-center gap-1"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>完成</span>
+              </button>
+            ) : (
+              githubConfig && (
+                <button
+                  type="button"
+                  onClick={onSync}
+                  disabled={isSyncing}
+                  className="w-10 h-10 flex items-center justify-center rounded-xl text-paper-muted active:bg-paper-sub"
+                  aria-label="同步"
+                >
+                  <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin text-paper-accent' : ''}`} />
+                </button>
+              )
+            )}
 
             <button
               type="button"
               onClick={() => setActionSheetOpen(true)}
-              className="w-10 h-10 flex items-center justify-center rounded-xl text-paper-muted active:bg-paper-sub"
+              className="w-10 h-10 -mr-1.5 flex items-center justify-center rounded-xl text-paper-muted active:bg-paper-sub"
               aria-label="更多操作"
             >
               <MoreHorizontal className="w-5 h-5" />
