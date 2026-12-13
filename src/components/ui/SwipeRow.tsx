@@ -83,7 +83,6 @@ const SwipePill: React.FC<SwipePillProps> = ({
         e.stopPropagation();
         onPress();
       }}
-      whileTap={{ scale: 0.86 }}
       style={{
         width: ACTION_SLOT_WIDTH,
         scale: springScale,
@@ -92,7 +91,7 @@ const SwipePill: React.FC<SwipePillProps> = ({
       className="flex flex-col items-center justify-center gap-0.5 select-none origin-center will-change-transform shrink-0"
     >
       <span
-        className={`h-8 flex items-center justify-center rounded-full transition-colors duration-150 ${
+        className={`h-8 flex items-center justify-center rounded-full transition-all duration-150 active:scale-90 ${
           isConfirming ? 'w-11 px-1 bg-[#E0241A] text-white' : `w-8 ${TONE_BG[action.tone]}`
         }`}
       >
@@ -229,6 +228,11 @@ export const SwipeRow: React.FC<SwipeRowProps> = ({
 
   const handleTouchEnd = () => {
     const g = gestureRef.current;
+    if (g.moved) {
+      window.setTimeout(() => {
+        gestureRef.current.moved = false;
+      }, 60);
+    }
     if (g.locked !== 'horizontal') return;
 
     const cur = x.get();
