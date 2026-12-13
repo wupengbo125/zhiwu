@@ -755,12 +755,27 @@ export default function App() {
   const handleMoveNote = async (oldPath: string, targetFolder: string) => {
     const cleanedFolder = targetFolder.trim().replace(/^\/+|\/+$/g, '');
     if (!cleanedFolder) return;
-    if (!customFolders.includes(cleanedFolder)) {
-      setCustomFolders((prev) => (prev.includes(cleanedFolder) ? prev : [...prev, cleanedFolder]));
-    }
     const fileName = oldPath.split('/').pop() || oldPath;
     const nextPath = `${cleanedFolder}/${fileName}`;
     if (nextPath === oldPath) return;
+
+    // 保留原目录和目标目录，避免把目录里最后一篇笔记移走后目录莫名消失
+    const sourceFolder = getFolderOfPath(oldPath);
+    const nextFolders = [...customFolders];
+    let changed = false;
+    if (sourceFolder && !nextFolders.includes(sourceFolder)) {
+      nextFolders.push(sourceFolder);
+      changed = true;
+    }
+    if (!nextFolders.includes(cleanedFolder)) {
+      nextFolders.push(cleanedFolder);
+      changed = true;
+    }
+    if (changed) {
+      setCustomFolders(nextFolders);
+      await persistWorkspaceMeta({ emptyFolders: nextFolders });
+    }
+
     await handleRenameNote(oldPath, nextPath);
     showToast(`已移动到「${cleanedFolder}」`);
   };
@@ -873,6 +888,12 @@ export default function App() {
   const handleDeleteNote = async (path: string) => {
     const existing = notes.find((n) => n.path === path);
     if (!existing) return;
+    const sourceFolder = getFolderOfPath(path);
+    if (sourceFolder && !customFolders.includes(sourceFolder)) {
+      const nextFolders = [...customFolders, sourceFolder];
+      setCustomFolders(nextFolders);
+      await persistWorkspaceMeta({ emptyFolders: nextFolders });
+    }
     if (existing.sha) {
       await saveNote({
         ...existing,
