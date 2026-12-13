@@ -301,7 +301,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="px-4 pb-2.5 flex items-center justify-between min-h-[44px]">
             <div className="flex items-center gap-2.5">
               <img
-                src="/icons/icon-192.png?v=3"
+                src="/icons/icon-192.png?v=4"
                 alt="纸坞"
                 className="w-7 h-7 rounded-[8px] shadow-sm border border-paper-border"
               />
@@ -494,7 +494,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div className="flex items-center justify-between px-4 pt-4 pb-3">
         <div className="flex items-center gap-2.5">
           <img
-            src="/icons/icon-192.png?v=3"
+            src="/icons/icon-192.png?v=4"
             alt="纸坞"
             className="w-8 h-8 rounded-[9px] shadow-sm border border-paper-border"
           />

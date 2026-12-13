@@ -376,7 +376,7 @@ export const Editor: React.FC<EditorProps> = ({
       <div className="flex-1 flex flex-col min-h-[100dvh] md:h-full min-w-0">
         <div className="flex-1 flex flex-col items-center justify-center text-paper-muted text-sm px-6 text-center gap-3">
           <img
-            src="/icons/icon-192.png?v=3"
+            src="/icons/icon-192.png?v=4"
             alt="纸坞"
             className="w-14 h-14 rounded-2xl opacity-90 shadow-md"
           />
