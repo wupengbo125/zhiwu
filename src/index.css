@@ -572,3 +572,16 @@ body {
   margin: 0.9em 0;
   border: 1px solid var(--paper-border);
 }
+
+@keyframes zhiwuSlideInLeft {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.zhiwu-layer-drawer-enter {
+  animation: zhiwuSlideInLeft 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}

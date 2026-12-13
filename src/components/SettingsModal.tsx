@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ExternalLink,
@@ -501,11 +501,23 @@ interface SettingsModalProps extends Omit<SettingsContentProps, 'onAfterAction'>
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, ...props }) => {
+  const [entered, setEntered] = useState(false);
   const [dragY, setDragY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const startYRef = useRef<number | null>(null);
   const startTimeRef = useRef<number>(0);
+
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => setEntered(true));
+    return () => window.cancelAnimationFrame(raf);
+  }, []);
+
+  const dismissWithSlide = () => {
+    setIsDragging(false);
+    setEntered(false);
+    window.setTimeout(onClose, 220);
+  };
 
   const handleTouchStart = (e: React.TouchEvent, fromHandle: boolean) => {
     const scrollTop = scrollRef.current?.scrollTop ?? 0;
@@ -533,14 +545,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, ...props 
     startYRef.current = null;
     setIsDragging(false);
     if (shouldClose) {
-      setDragY(window.innerHeight);
-      window.setTimeout(onClose, 180);
+      dismissWithSlide();
     } else {
       setDragY(0);
     }
   };
 
-  const backdropOpacity = Math.max(0.05, 0.32 * (1 - dragY / 360));
+  const backdropOpacity = entered ? Math.max(0.04, 0.32 * (1 - dragY / 360)) : 0;
 
   return (
     <div
@@ -549,15 +560,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, ...props 
         backgroundColor: `rgba(0, 0, 0, ${backdropOpacity})`,
         transition: isDragging ? 'none' : 'background-color 0.22s ease',
       }}
-      onClick={onClose}
+      onClick={dismissWithSlide}
     >
       <div
         data-spirit-modal="true"
         data-spirit-perch="card"
         className="w-full md:max-w-[440px] h-[91dvh] md:h-auto md:max-h-[86dvh] flex flex-col rounded-t-[30px] md:rounded-[28px] zhiwu-sheet overflow-hidden"
         style={{
-          transform: `translateY(${dragY}px)`,
-          transition: isDragging ? 'none' : 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)',
+          transform: entered ? `translateY(${dragY}px)` : 'translateY(100%)',
+          transition: isDragging ? 'none' : 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)',
         }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -572,7 +583,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, ...props 
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={dismissWithSlide}
             className="absolute top-3.5 right-4 w-10 h-10 rounded-full zhiwu-pill-float flex items-center justify-center text-paper-ink hover:bg-paper-sub active:scale-95 transition"
             aria-label="关闭设置"
           >
