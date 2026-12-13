@@ -137,7 +137,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
     <div className="space-y-5">
       {/* Top Segmented Tabs */}
       <div
-        data-spirit-perch="card"
+       
         className="grid grid-cols-2 gap-1 bg-paper-sub p-1 rounded-xl border border-paper-border"
       >
         <button
@@ -170,7 +170,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
           <div>
             <span className="text-xs font-semibold text-paper-muted block mb-2">外观模式</span>
             <div
-              data-spirit-perch="card"
+             
               className="grid grid-cols-3 gap-1.5 bg-paper-sub p-1 rounded-xl border border-paper-border"
             >
               {MODE_OPTIONS.map((opt) => {
@@ -224,7 +224,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2" data-spirit-perch="card">
+            <div className="grid grid-cols-2 gap-2">
               {visibleSkins.map((opt) => {
                 const active = skin === opt.key;
                 return (
@@ -273,7 +273,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-4 gap-1.5" data-spirit-perch="card">
+            <div className="grid grid-cols-4 gap-1.5">
               {SPIRIT_OPTIONS.map((opt) => {
                 const active = spirit === opt.key;
                 return (
@@ -364,7 +364,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
           {/* PWA Install Box */}
           <div className="pt-3 border-t border-paper-border">
             <div
-              data-spirit-perch="card"
+             
               className="rounded-xl bg-paper-sub/70 border border-paper-border p-3 flex items-center justify-between gap-3"
             >
               <div className="min-w-0">

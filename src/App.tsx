@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FolderOpen, Plus, User } from 'lucide-react';
+import { FolderOpen, PenLine, User } from 'lucide-react';
 import type { GitHubConfig, NoteRecord } from './types';
 import {
   clearAllNotes,
@@ -674,14 +674,14 @@ export default function App() {
       {mobileScreen === 'me' && (
         <div className="md:hidden flex-1 flex flex-col min-h-[100dvh] w-full">
           <header className="fixed top-0 left-0 right-0 z-40 zhiwu-mobile-header">
-            <div className="px-4 pb-2.5 flex items-center justify-between min-h-[44px]">
-              <h1 className="font-bold text-[16px] tracking-[0.04em] text-paper-ink">我的</h1>
-              <span className="text-[11px] text-paper-muted">
-                {config ? config.repo : '本地离线模式'}
+            <div className="px-5 pb-2.5 flex items-center justify-between min-h-[44px]">
+              <h1 className="font-bold text-[17px] tracking-[0.02em] text-paper-ink">我的</h1>
+              <span className="text-[11.5px] text-paper-muted">
+                {config ? config.repo : '本地离线'}
               </span>
             </div>
           </header>
-          <div className="flex-1 px-4 pt-[calc(env(safe-area-inset-top,0px)+66px)] pb-[calc(108px+env(safe-area-inset-bottom,0px))]">
+          <div className="flex-1 px-4 pt-[calc(env(safe-area-inset-top,0px)+66px)] pb-[calc(112px+env(safe-area-inset-bottom,0px))]">
             <SettingsContent
               config={config}
               themeMode={themeMode}
@@ -755,16 +755,16 @@ export default function App() {
       )}
 
       {/* ====================================================================
-          MOBILE LAYER-1 FLOATING 3-KEY DOCK (目录 | + | 我的)
+          MOBILE LAYER-1 FLOATING BAR: 轻胶囊导航 (目录 | 我的) + 独立圆形写字键
           ==================================================================== */}
       {mobileScreen !== 'note' && (
         <nav
-          className="md:hidden fixed bottom-0 left-1/2 -translate-x-1/2 z-40 w-full max-w-[380px] px-4 pointer-events-none"
-          style={{ paddingBottom: 'max(14px, env(safe-area-inset-bottom, 0px))' }}
+          className="md:hidden fixed bottom-0 left-0 right-0 z-40 px-5 pointer-events-none flex items-center justify-between gap-3 max-w-[420px] mx-auto"
+          style={{ paddingBottom: 'max(16px, env(safe-area-inset-bottom, 0px))' }}
         >
           <div
             data-spirit-perch="dock"
-            className="zhiwu-mobile-dock pointer-events-auto grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl"
+            className="zhiwu-mobile-dock pointer-events-auto flex-1 grid grid-cols-2 gap-1 p-1.5 rounded-full"
           >
             <button
               type="button"
@@ -772,10 +772,10 @@ export default function App() {
                 setMobileScreen('library');
                 window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
               }}
-              className={`min-h-[44px] rounded-xl flex items-center justify-center gap-1.5 text-[13px] transition ${
+              className={`h-[42px] rounded-full flex items-center justify-center gap-1.5 text-[13.5px] transition-colors ${
                 mobileScreen === 'library'
                   ? 'bg-paper-sub text-paper-ink font-semibold'
-                  : 'text-paper-muted font-medium active:bg-paper-sub'
+                  : 'text-paper-muted font-medium active:bg-paper-sub/70'
               }`}
             >
               <FolderOpen className="w-4 h-4" />
@@ -784,38 +784,39 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => handleCreateNote()}
-              className="btn-primary min-h-[44px] flex items-center justify-center"
-              aria-label="新建笔记"
-            >
-              <Plus className="w-5 h-5" />
-            </button>
-
-            <button
-              type="button"
               onClick={() => {
                 setMobileScreen('me');
                 window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
               }}
-              className={`min-h-[44px] rounded-xl flex items-center justify-center gap-1.5 text-[13px] transition ${
+              className={`h-[42px] rounded-full flex items-center justify-center gap-1.5 text-[13.5px] transition-colors ${
                 mobileScreen === 'me'
                   ? 'bg-paper-sub text-paper-ink font-semibold'
-                  : 'text-paper-muted font-medium active:bg-paper-sub'
+                  : 'text-paper-muted font-medium active:bg-paper-sub/70'
               }`}
             >
               <User className="w-4 h-4" />
               <span>我的</span>
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => handleCreateNote()}
+            className="pointer-events-auto btn-primary w-[54px] h-[54px] !rounded-full flex items-center justify-center shrink-0"
+            style={{ boxShadow: 'var(--paper-dock-shadow)' }}
+            aria-label="新建笔记"
+          >
+            <PenLine className="w-5 h-5" />
+          </button>
         </nav>
       )}
 
-      {/* Full-screen Roaming Spirit Companion */}
+      {/* Dock-anchored Spirit Companion */}
       <FloatingSpirit
         spirit={spirit}
         visible={spiritVisible}
         sceneKey={spiritSceneKey}
-        quietMode={mobileScreen === 'note' && mode === 'write'}
+        quietMode={mobileScreen === 'note'}
       />
 
       {/* Quick Search Palette (Cmd/Ctrl + K) */}
@@ -856,7 +857,7 @@ export default function App() {
       {toast && (
         <div
           className="fixed left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-paper-ink text-paper-bg text-xs font-medium shadow-lg pointer-events-none"
-          style={{ bottom: 'calc(84px + env(safe-area-inset-bottom, 0px))' }}
+          style={{ bottom: 'calc(88px + env(safe-area-inset-bottom, 0px))' }}
         >
           {toast}
         </div>
