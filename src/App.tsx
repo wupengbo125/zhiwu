@@ -1361,7 +1361,7 @@ export default function App() {
       >
         <motion.div
           style={{ x: drawerX, width: drawerWidth }}
-          className="relative h-full bg-paper-sidebar will-change-transform"
+          className="relative h-full bg-paper-sidebar"
           onClick={(e) => e.stopPropagation()}
         >
           {/* 左侧 40px 防过冲延展区：抽屉微弹超过 0 时不露白边 */}

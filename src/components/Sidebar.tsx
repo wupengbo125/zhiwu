@@ -683,7 +683,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             }}
             className={`py-1.5 rounded-full text-[12.5px] transition-all ${
               tab === 'all'
-                ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
+                ? 'bg-paper-surface text-paper-ink font-semibold border-[0.5px] border-paper-border'
                 : 'text-paper-muted hover:text-paper-ink font-medium'
             }`}
           >
@@ -697,7 +697,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             }}
             className={`py-1.5 rounded-full text-[12.5px] transition-all flex items-center justify-center gap-1 ${
               tab === 'pinned'
-                ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
+                ? 'bg-paper-surface text-paper-ink font-semibold border-[0.5px] border-paper-border'
                 : 'text-paper-muted hover:text-paper-ink font-medium'
             }`}
           >
@@ -822,7 +822,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               disabled={isSyncing}
               title={config ? '立即同步' : '连接 GitHub'}
               aria-label={config ? '立即同步' : '连接 GitHub'}
-              className="w-9 h-9 rounded-full bg-paper-surface border border-paper-border flex items-center justify-center shrink-0 shadow-sm hover:bg-paper-sub active:scale-95 transition disabled:opacity-60"
+              className="w-9 h-9 rounded-full bg-paper-surface border-[0.5px] border-paper-border flex items-center justify-center shrink-0 hover:bg-paper-sub active:scale-95 transition disabled:opacity-60"
             >
               {!isOnline ? (
                 <CloudOff className="w-4 h-4 text-paper-muted" />
@@ -1081,7 +1081,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onClick={() => setSubFolderMode('child')}
                 className={`py-1.5 rounded-full transition ${
                   subFolderMode === 'child'
-                    ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
+                    ? 'bg-paper-surface text-paper-ink font-semibold border-[0.5px] border-paper-border'
                     : 'text-paper-muted'
                 }`}
               >
@@ -1092,7 +1092,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onClick={() => setSubFolderMode('root')}
                 className={`py-1.5 rounded-full transition ${
                   subFolderMode === 'root'
-                    ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
+                    ? 'bg-paper-surface text-paper-ink font-semibold border-[0.5px] border-paper-border'
                     : 'text-paper-muted'
                 }`}
               >
@@ -1105,7 +1105,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               value={subFolderInput}
               onChange={(e) => setSubFolderInput(e.target.value)}
               placeholder="输入目录名称..."
-              className="w-full px-4 py-3 text-[15px] rounded-2xl bg-paper-surface border border-paper-borderStrong text-paper-ink focus:outline-none"
+              className="w-full px-4 py-3 text-[15px] rounded-2xl bg-paper-surface border-[0.5px] border-paper-borderStrong text-paper-ink focus:outline-none"
             />
             <button
               type="submit"
@@ -1126,7 +1126,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           desktopMaxWidth="md:max-w-[360px]"
           onClose={() => setMovingNote(null)}
         >
-          <div className="rounded-[20px] bg-paper-surface border border-paper-border overflow-hidden divide-y divide-paper-border">
+          <div className="rounded-[20px] bg-paper-surface border-[0.5px] border-paper-border overflow-hidden divide-y divide-paper-border">
             {orderedFolders.map((folder) => {
               const currentFolder = movingNote.path.includes('/')
                 ? movingNote.path.split('/').slice(0, -1).join('/')
@@ -1172,7 +1172,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               issueNotes.map((n) => (
                 <div
                   key={n.path}
-                  className="rounded-[20px] bg-paper-surface border border-paper-border p-3.5 space-y-2.5"
+                  className="rounded-[20px] bg-paper-surface border-[0.5px] border-paper-border p-3.5 space-y-2.5"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">

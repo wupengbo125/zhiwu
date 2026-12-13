@@ -121,7 +121,6 @@ export const SpringPopover: React.FC<SpringPopoverProps> = ({
               bottom: openUpward ? bottom : undefined,
               width,
               transformOrigin: `${originX} ${originY}`,
-              willChange: 'transform, opacity',
             }}
             onClick={(e) => e.stopPropagation()}
             className="zhiwu-liquid-glass rounded-[28px] overflow-hidden"

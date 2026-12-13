@@ -68,7 +68,7 @@ export const ActionSheet: React.FC<ActionSheetProps> = ({
             <span>返回</span>
           </button>
 
-          <div className="rounded-[20px] bg-paper-surface border border-paper-border overflow-hidden divide-y divide-paper-border max-h-[52vh] overflow-y-auto">
+          <div className="rounded-[20px] bg-paper-surface border-[0.5px] border-paper-border overflow-hidden divide-y divide-paper-border max-h-[52vh] overflow-y-auto">
             {folders.length === 0 ? (
               <div className="px-4 py-8 text-center text-xs text-paper-muted">暂无可选目录</div>
             ) : (
@@ -104,7 +104,7 @@ export const ActionSheet: React.FC<ActionSheetProps> = ({
       ) : (
         <div className="space-y-3">
           {/* Primary Note Actions */}
-          <div className="rounded-[20px] bg-paper-surface border border-paper-border overflow-hidden divide-y divide-paper-border">
+          <div className="rounded-[20px] bg-paper-surface border-[0.5px] border-paper-border overflow-hidden divide-y divide-paper-border">
             <button
               type="button"
               onClick={() => runAndClose(onTogglePin)}
@@ -145,7 +145,7 @@ export const ActionSheet: React.FC<ActionSheetProps> = ({
           </div>
 
           {/* Export / Copy Group */}
-          <div className="rounded-[20px] bg-paper-surface border border-paper-border overflow-hidden divide-y divide-paper-border">
+          <div className="rounded-[20px] bg-paper-surface border-[0.5px] border-paper-border overflow-hidden divide-y divide-paper-border">
             <button
               type="button"
               onClick={() => runAndClose(onCopyMarkdown)}
@@ -166,7 +166,7 @@ export const ActionSheet: React.FC<ActionSheetProps> = ({
           </div>
 
           {/* Destructive Action */}
-          <div className="rounded-[20px] bg-paper-surface border border-paper-border overflow-hidden">
+          <div className="rounded-[20px] bg-paper-surface border-[0.5px] border-paper-border overflow-hidden">
             {confirmDelete ? (
               <div className="flex items-center gap-2 p-2">
                 <button

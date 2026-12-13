@@ -655,7 +655,7 @@ export const Editor: React.FC<EditorProps> = ({
               onClick={() => onChangeMode('read')}
               className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium transition ${
                 mode === 'read'
-                  ? 'bg-paper-surface text-paper-ink shadow-sm'
+                  ? 'bg-paper-surface text-paper-ink border-[0.5px] border-paper-border'
                   : 'text-paper-muted hover:text-paper-ink'
               }`}
             >
@@ -667,7 +667,7 @@ export const Editor: React.FC<EditorProps> = ({
               onClick={() => onChangeMode('write')}
               className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium transition ${
                 mode === 'write'
-                  ? 'bg-paper-surface text-paper-ink shadow-sm'
+                  ? 'bg-paper-surface text-paper-ink border-[0.5px] border-paper-border'
                   : 'text-paper-muted hover:text-paper-ink'
               }`}
             >
@@ -679,7 +679,7 @@ export const Editor: React.FC<EditorProps> = ({
               onClick={() => onChangeMode('split')}
               className={`hidden lg:flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium transition ${
                 mode === 'split'
-                  ? 'bg-paper-surface text-paper-ink shadow-sm'
+                  ? 'bg-paper-surface text-paper-ink border-[0.5px] border-paper-border'
                   : 'text-paper-muted hover:text-paper-ink'
               }`}
             >
@@ -1007,7 +1007,7 @@ export const Editor: React.FC<EditorProps> = ({
           >
             <div className={`${widthClass} mx-auto`}>
               {isCode ? (
-                <div className="rounded-[20px] border border-paper-border bg-paper-surface overflow-hidden shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+                <div className="rounded-[20px] border-[0.5px] border-paper-border bg-paper-surface overflow-hidden">
                   <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-paper-sub/70 border-b border-paper-border">
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="px-2 py-0.5 rounded-full bg-paper-surface border border-paper-border text-[11px] font-semibold text-paper-ink shrink-0">

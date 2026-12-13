@@ -125,7 +125,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
           fullHeight
             ? 'h-[calc(100dvh-max(env(safe-area-inset-top,0px),14px)-12px)] md:h-auto md:max-h-[86dvh]'
             : 'max-h-[82dvh]'
-        } flex flex-col rounded-t-[32px] md:rounded-[28px] zhiwu-liquid-glass border-b-0 md:border-b mb-[-36px] pb-[36px] md:mb-0 md:pb-0 overflow-hidden will-change-transform`}
+        } flex flex-col rounded-t-[32px] md:rounded-[28px] zhiwu-liquid-glass-sheet border-b-0 md:border-b-[0.5px] mb-[-36px] pb-[36px] md:mb-0 md:pb-0 overflow-hidden`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Grabber Bar + Circular Close Button */}

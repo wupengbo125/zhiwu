@@ -88,7 +88,7 @@ const SwipePill: React.FC<SwipePillProps> = ({
         scale: springScale,
         opacity: springOpacity,
       }}
-      className="flex flex-col items-center justify-center gap-0.5 select-none origin-center will-change-transform shrink-0"
+      className="flex flex-col items-center justify-center gap-0.5 select-none origin-center shrink-0"
     >
       <span
         className={`h-8 flex items-center justify-center rounded-full transition-all duration-150 active:scale-90 ${
@@ -333,7 +333,7 @@ export const SwipeRow: React.FC<SwipeRowProps> = ({
       {/* 前景内容层：Framer Motion GPU 直控 */}
       <motion.div
         style={{ x }}
-        className={`relative z-10 flex items-center bg-paper-sidebar will-change-transform ${roundedClass}`}
+        className={`relative z-10 flex items-center bg-paper-sidebar ${roundedClass}`}
         onClickCapture={handleForegroundClickCapture}
       >
         <div className="flex-1 min-w-0">{children}</div>
