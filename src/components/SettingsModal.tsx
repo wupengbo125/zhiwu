@@ -2,14 +2,17 @@ import React, { useState } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
+  Code2,
   ExternalLink,
+  FileText,
   Laptop,
   Loader2,
+  Plus,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 import { BottomSheet } from './ui/BottomSheet';
-import type { GitHubConfig } from '../types';
+import type { GitHubConfig, RepoMode } from '../types';
 import {
   MODE_OPTIONS,
   SKIN_OPTIONS,
@@ -22,7 +25,9 @@ import { testGitHubConnection } from '../lib/github';
 import { SpiritSprite } from './SpiritPet';
 
 export interface SettingsContentProps {
-  config: GitHubConfig | null;
+  initialSection?: 'appearance' | 'sync';
+  repos: GitHubConfig[];
+  activeRepoId: string | null;
   themeMode: ThemeMode;
   skin: SkinKey;
   typography: TypographyPrefs;
@@ -35,14 +40,333 @@ export interface SettingsContentProps {
   onChangeSpirit: (spirit: SpiritKey) => void;
   onChangeSpiritEnabled: (enabled: boolean) => void;
   onInstallPwa: () => void;
-  onSaveConfig: (config: GitHubConfig) => Promise<void>;
-  onDisconnect: () => void;
+  onSaveRepo: (config: GitHubConfig, activate?: boolean) => Promise<void>;
+  onSelectRepo: (repoId: string) => Promise<void>;
+  onDeleteRepo: (repoId: string) => Promise<void>;
   onClearCache: () => Promise<void>;
   onAfterAction?: () => void;
 }
 
+function cleanRepoInput(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^https?:\/\/github\.com\//, '')
+    .replace(/\.git$/, '')
+    .replace(/^\/+|\/+$/g, '');
+}
+
+interface RepoCardEditorProps {
+  initial: GitHubConfig;
+  isNew?: boolean;
+  isActive: boolean;
+  expanded: boolean;
+  onToggle: () => void;
+  onSave: (cfg: GitHubConfig, activate: boolean) => Promise<void>;
+  onActivate?: () => Promise<void>;
+  onDelete?: () => Promise<void>;
+  onCancelNew?: () => void;
+}
+
+const RepoAccordionCard: React.FC<RepoCardEditorProps> = ({
+  initial,
+  isNew = false,
+  isActive,
+  expanded,
+  onToggle,
+  onSave,
+  onActivate,
+  onDelete,
+  onCancelNew,
+}) => {
+  const [label, setLabel] = useState(initial.label || '');
+  const [repo, setRepo] = useState(initial.repo || '');
+  const [branch, setBranch] = useState(initial.branch || 'main');
+  const [token, setToken] = useState(initial.token || '');
+  const [repoMode, setRepoMode] = useState<RepoMode>(initial.repoMode || 'notes');
+  const [testing, setTesting] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const displayName =
+    (label.trim() || cleanRepoInput(repo).split('/').pop() || (isNew ? '新 GitHub 仓库' : '未命名仓库'));
+
+  const handleTest = async () => {
+    setFeedback(null);
+    const cleaned = cleanRepoInput(repo);
+    if (!cleaned || !token.trim()) {
+      setFeedback({ type: 'err', text: '请先填好仓库名和 GitHub Token' });
+      return;
+    }
+    setTesting(true);
+    try {
+      const info = await testGitHubConnection({
+        repo: cleaned,
+        branch: branch.trim() || 'main',
+        token: token.trim(),
+      });
+      if (!branch.trim()) setBranch(info.defaultBranch);
+      setFeedback({
+        type: 'ok',
+        text: `连接成功：${info.fullName}（${info.isPrivate ? '私有' : '公开'}）`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : '连接失败，请检查仓库名和 Token 权限',
+      });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    const cleaned = cleanRepoInput(repo);
+    if (!cleaned || !token.trim()) {
+      setFeedback({ type: 'err', text: '仓库名和 Token 不能为空' });
+      return;
+    }
+    setSaving(true);
+    try {
+      const nextCfg: GitHubConfig = {
+        id: initial.id || `repo_${Date.now().toString(36)}`,
+        label: label.trim() || undefined,
+        repo: cleaned,
+        branch: branch.trim() || 'main',
+        token: token.trim(),
+        repoMode,
+      };
+      await testGitHubConnection(nextCfg);
+      await onSave(nextCfg, true);
+      setFeedback({ type: 'ok', text: '已保存并完成同步' });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : '保存失败，请检查配置',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="rounded-[22px] bg-paper-surface border border-paper-border overflow-hidden shadow-[0_1px_4px_rgba(0,0,0,0.02)]">
+      {/* Accordion Header Row */}
+      <button
+        type="button"
+        onClick={() => {
+          setConfirmRemove(false);
+          onToggle();
+        }}
+        className="w-full flex items-center justify-between gap-3 px-4 min-h-[56px] py-2.5 text-left hover:bg-paper-sub/70 active:bg-paper-sub transition"
+      >
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <span
+            className={`w-2 h-2 rounded-full shrink-0 ${
+              isActive ? 'bg-emerald-500' : 'bg-paper-muted/35'
+            }`}
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-[14px] font-semibold text-paper-ink truncate">
+                {displayName}
+              </span>
+              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-paper-sub text-[10px] font-medium text-paper-muted shrink-0">
+                {repoMode === 'code' ? (
+                  <>
+                    <Code2 className="w-2.5 h-2.5" />
+                    <span>代码</span>
+                  </>
+                ) : (
+                  <>
+                    <FileText className="w-2.5 h-2.5" />
+                    <span>笔记</span>
+                  </>
+                )}
+              </span>
+            </div>
+            <div className="text-[11.5px] text-paper-muted truncate mt-0.5">
+              {cleanRepoInput(repo) || '点击填写仓库信息'}
+              {branch.trim() ? ` · ${branch.trim()}` : ''}
+            </div>
+          </div>
+        </div>
+        <ChevronDown
+          className={`w-4 h-4 text-paper-muted shrink-0 transition-transform duration-200 ${
+            expanded ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+
+      {/* Accordion Expanded Editor */}
+      {expanded && (
+        <form
+          onSubmit={handleSubmit}
+          className="px-4 pb-4 pt-3 space-y-3 border-t border-paper-border"
+        >
+          {/* Repo Mode Selector */}
+          <div className="grid grid-cols-2 gap-1 bg-paper-sub p-1 rounded-full">
+            <button
+              type="button"
+              onClick={() => setRepoMode('notes')}
+              className={`min-h-[34px] py-1 rounded-full text-xs flex items-center justify-center gap-1.5 transition-all ${
+                repoMode === 'notes'
+                  ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
+                  : 'text-paper-muted hover:text-paper-ink font-medium'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>笔记仓库</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setRepoMode('code')}
+              className={`min-h-[34px] py-1 rounded-full text-xs flex items-center justify-center gap-1.5 transition-all ${
+                repoMode === 'code'
+                  ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
+                  : 'text-paper-muted hover:text-paper-ink font-medium'
+              }`}
+            >
+              <Code2 className="w-3.5 h-3.5" />
+              <span>代码仓库</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[11.5px] text-paper-muted mb-1">显示名称（选填）</label>
+              <input
+                type="text"
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                placeholder={repoMode === 'code' ? '例如：纸坞源码' : '例如：我的笔记'}
+                className="w-full px-3 py-2 text-sm rounded-2xl bg-paper-sub border border-transparent focus:bg-paper-surface focus:outline-none focus:border-paper-borderStrong"
+              />
+            </div>
+            <div>
+              <label className="block text-[11.5px] text-paper-muted mb-1">分支</label>
+              <input
+                type="text"
+                value={branch}
+                onChange={(e) => setBranch(e.target.value)}
+                placeholder="main"
+                className="w-full px-3 py-2 text-sm rounded-2xl bg-paper-sub border border-transparent focus:bg-paper-surface focus:outline-none focus:border-paper-borderStrong"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11.5px] text-paper-muted mb-1">仓库名（用户名/仓库名）</label>
+            <input
+              type="text"
+              value={repo}
+              onChange={(e) => setRepo(e.target.value)}
+              placeholder="例如：wupengbo125/zhiwu"
+              className="w-full px-3 py-2 text-sm rounded-2xl bg-paper-sub border border-transparent focus:bg-paper-surface focus:outline-none focus:border-paper-borderStrong"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11.5px] text-paper-muted mb-1">
+              GitHub Token（仅存本地设备）
+            </label>
+            <input
+              type="password"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              placeholder="github_pat_... 或 ghp_..."
+              className="w-full px-3 py-2 text-sm rounded-2xl bg-paper-sub border border-transparent focus:bg-paper-surface focus:outline-none focus:border-paper-borderStrong font-mono"
+            />
+          </div>
+
+          {feedback && (
+            <div
+              className={`text-xs px-3 py-2 rounded-2xl flex items-center gap-2 ${
+                feedback.type === 'ok'
+                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-red-500/15 text-red-700 dark:text-red-300'
+              }`}
+            >
+              {feedback.type === 'ok' && <CheckCircle2 className="w-4 h-4 shrink-0" />}
+              <span>{feedback.text}</span>
+            </div>
+          )}
+
+          <div className="flex items-center gap-2 pt-0.5">
+            <button
+              type="button"
+              onClick={handleTest}
+              disabled={testing || saving}
+              className="px-3.5 py-2 rounded-full bg-paper-sub text-paper-ink text-xs font-semibold hover:bg-paper-sub disabled:opacity-50"
+            >
+              {testing ? '测试中...' : '测试连接'}
+            </button>
+            <button
+              type="submit"
+              disabled={saving || testing}
+              className="btn-primary flex-1 flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold disabled:opacity-50"
+            >
+              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>{isActive ? '保存并同步' : '保存并切换'}</span>
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between pt-1 border-t border-paper-border/70">
+            {!isNew && !isActive && onActivate ? (
+              <button
+                type="button"
+                onClick={onActivate}
+                className="text-xs font-medium text-paper-ink hover:underline py-1"
+              >
+                切换到此仓库
+              </button>
+            ) : (
+              <span className="text-[11px] text-paper-muted">
+                {repoMode === 'code' ? '拉取源码与目录结构（自动跳过依赖与二进制）' : '仅同步 Markdown / TXT 笔记'}
+              </span>
+            )}
+
+            {isNew && onCancelNew ? (
+              <button
+                type="button"
+                onClick={onCancelNew}
+                className="text-xs font-medium text-paper-muted hover:text-paper-ink py-1 shrink-0"
+              >
+                取消
+              </button>
+            ) : (
+              onDelete && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!confirmRemove) {
+                      setConfirmRemove(true);
+                    } else {
+                      void onDelete();
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1 text-xs font-medium py-1 shrink-0 transition ${
+                    confirmRemove ? 'text-red-600 font-semibold' : 'text-paper-muted hover:text-red-500'
+                  }`}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{confirmRemove ? '再点确认移除' : '移除'}</span>
+                </button>
+              )
+            )}
+          </div>
+        </form>
+      )}
+    </div>
+  );
+};
+
 export const SettingsContent: React.FC<SettingsContentProps> = ({
-  config,
+  initialSection = 'appearance',
+  repos,
+  activeRepoId,
   themeMode,
   skin,
   typography,
@@ -55,85 +379,24 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
   onChangeSpirit,
   onChangeSpiritEnabled,
   onInstallPwa,
-  onSaveConfig,
-  onDisconnect,
+  onSaveRepo,
+  onSelectRepo,
+  onDeleteRepo,
   onClearCache,
   onAfterAction,
 }) => {
-  const [section, setSection] = useState<'appearance' | 'sync'>('appearance');
+  const [section, setSection] = useState<'appearance' | 'sync'>(initialSection);
   const [openGroup, setOpenGroup] = useState<'appearance' | 'spirit' | 'typo' | null>(null);
   const [skinGroup, setSkinGroup] = useState<'classic' | 'atmosphere'>(() =>
     SKIN_OPTIONS.find((s) => s.key === skin)?.group === 'atmosphere' ? 'atmosphere' : 'classic'
   );
-
-  const [repo, setRepo] = useState(config?.repo || '');
-  const [branch, setBranch] = useState(config?.branch || 'main');
-  const [token, setToken] = useState(config?.token || '');
-  const [testing, setTesting] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  // 仓库列表默认全部折叠；如果当前还没有任何仓库，则自动打开新增表单
+  const [openRepoId, setOpenRepoId] = useState<string | null>(null);
+  const [addingNew, setAddingNew] = useState<boolean>(repos.length === 0);
 
   const visibleSkins = SKIN_OPTIONS.filter((s) => s.group === skinGroup);
-
-  const handleTest = async () => {
-    setFeedback(null);
-    if (!repo.trim() || !token.trim()) {
-      setFeedback({ type: 'err', text: '请先填好仓库名和 GitHub Token' });
-      return;
-    }
-    setTesting(true);
-    try {
-      const info = await testGitHubConnection({
-        repo: repo.trim(),
-        branch: branch.trim() || 'main',
-        token: token.trim(),
-      });
-      if (!branch.trim()) setBranch(info.defaultBranch);
-      setFeedback({
-        type: 'ok',
-        text: `连接成功：${info.fullName}（${info.isPrivate ? '私有仓库' : '公开仓库'}）`,
-      });
-    } catch (err) {
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : '连接失败，请检查仓库名和 Token 权限',
-      });
-    } finally {
-      setTesting(false);
-    }
-  };
-
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFeedback(null);
-    if (!repo.trim() || !token.trim()) {
-      setFeedback({ type: 'err', text: '仓库名和 Token 不能为空' });
-      return;
-    }
-    setSaving(true);
-    try {
-      const nextConfig: GitHubConfig = {
-        repo: repo
-          .trim()
-          .replace(/^https?:\/\/github\.com\//, '')
-          .replace(/\.git$/, '')
-          .replace(/^\/+|\/+$/g, ''),
-        branch: branch.trim() || 'main',
-        token: token.trim(),
-      };
-      await testGitHubConnection(nextConfig);
-      await onSaveConfig(nextConfig);
-      setFeedback({ type: 'ok', text: '已保存并完成同步' });
-      onAfterAction?.();
-    } catch (err) {
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : '保存失败，请检查配置',
-      });
-    } finally {
-      setSaving(false);
-    }
-  };
+  const reusableToken =
+    repos.find((r) => r.id === activeRepoId)?.token || repos[0]?.token || '';
 
   return (
     <div className="space-y-5">
@@ -159,7 +422,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
               : 'text-paper-muted hover:text-paper-ink font-medium'
           }`}
         >
-          GitHub 同步
+          GitHub 仓库
         </button>
       </div>
 
@@ -273,7 +536,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
             )}
           </div>
 
-          {/* 2. 灵宠（零多余开关：选哪只就是哪只，点「隐藏」或再点当前灵宠即不显示） */}
+          {/* 2. 灵宠（默认折叠） */}
           <div className="rounded-[22px] bg-paper-surface border border-paper-border overflow-hidden shadow-[0_1px_4px_rgba(0,0,0,0.02)]">
             <button
               type="button"
@@ -448,124 +711,107 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
           </div>
         </div>
       ) : (
-        <form onSubmit={handleSave} className="space-y-5 pb-2">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between px-2">
-              <span className="text-[12.5px] font-medium text-paper-muted">GitHub 笔记仓库</span>
-              <a
-                href="https://github.com/settings/personal-access-tokens/new"
-                target="_blank"
-                rel="noreferrer"
-                className="text-xs text-paper-ink font-medium inline-flex items-center gap-1 hover:underline"
-              >
-                去生成 Token
-                <ExternalLink className="w-3 h-3" />
-              </a>
-            </div>
-
-            <div className="rounded-[24px] bg-paper-surface border border-paper-border p-4 space-y-3.5 shadow-[0_1px_4px_rgba(0,0,0,0.02)]">
-              <div>
-                <label className="block text-xs text-paper-muted mb-1.5">仓库名（用户名/仓库名）</label>
-                <input
-                  type="text"
-                  value={repo}
-                  onChange={(e) => setRepo(e.target.value)}
-                  placeholder="例如：wupengbo125/zhiwu-notes"
-                  className="w-full px-3.5 py-2.5 text-sm rounded-2xl bg-paper-sub border border-transparent focus:bg-paper-surface focus:outline-none focus:border-paper-borderStrong"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs text-paper-muted mb-1.5">分支</label>
-                <input
-                  type="text"
-                  value={branch}
-                  onChange={(e) => setBranch(e.target.value)}
-                  placeholder="main"
-                  className="w-full px-3.5 py-2.5 text-sm rounded-2xl bg-paper-sub border border-transparent focus:bg-paper-surface focus:outline-none focus:border-paper-borderStrong"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs text-paper-muted mb-1.5">
-                  GitHub Token（仅保存在当前设备本地）
-                </label>
-                <input
-                  type="password"
-                  value={token}
-                  onChange={(e) => setToken(e.target.value)}
-                  placeholder="github_pat_... 或 ghp_..."
-                  className="w-full px-3.5 py-2.5 text-sm rounded-2xl bg-paper-sub border border-transparent focus:bg-paper-surface focus:outline-none focus:border-paper-borderStrong font-mono"
-                />
-                <p className="text-[11px] text-paper-muted mt-1.5 leading-relaxed">
-                  推荐 Fine-grained Token，仅勾选该笔记仓库的 <b>Contents: Read and write</b>。
-                </p>
-              </div>
-
-              {feedback && (
-                <div
-                  className={`text-xs px-3.5 py-2.5 rounded-2xl flex items-center gap-2 ${
-                    feedback.type === 'ok'
-                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                      : 'bg-red-500/15 text-red-700 dark:text-red-300'
-                  }`}
-                >
-                  {feedback.type === 'ok' && <CheckCircle2 className="w-4 h-4 shrink-0" />}
-                  <span>{feedback.text}</span>
-                </div>
-              )}
-
-              <div className="flex items-center gap-2 pt-1" data-spirit-perch="btn">
-                <button
-                  type="button"
-                  onClick={handleTest}
-                  disabled={testing || saving}
-                  className="px-4 py-2.5 rounded-full bg-paper-sub text-paper-ink text-xs font-semibold hover:bg-paper-sub disabled:opacity-50"
-                >
-                  {testing ? '测试中...' : '测试连接'}
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving || testing}
-                  className="btn-primary flex-1 flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold disabled:opacity-50"
-                >
-                  {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>保存并同步</span>
-                </button>
-              </div>
-            </div>
+        <div className="space-y-3 pb-2">
+          <div className="flex items-center justify-between px-2">
+            <span className="text-[12.5px] font-medium text-paper-muted">
+              已配置仓库（{repos.length}）
+            </span>
+            <a
+              href="https://github.com/settings/personal-access-tokens/new"
+              target="_blank"
+              rel="noreferrer"
+              className="text-xs text-paper-ink font-medium inline-flex items-center gap-1 hover:underline"
+            >
+              去生成 Token
+              <ExternalLink className="w-3 h-3" />
+            </a>
           </div>
 
-          <div className="rounded-[24px] bg-paper-surface border border-paper-border px-4 py-3 flex items-center justify-between shadow-[0_1px_4px_rgba(0,0,0,0.02)]">
-            {config ? (
-              <button
-                type="button"
-                onClick={() => {
-                  onDisconnect();
+          {/* 一条一条可折叠/展开的 GitHub 仓库卡片 */}
+          {repos.map((item) => {
+            const id = item.id || item.repo;
+            return (
+              <RepoAccordionCard
+                key={id}
+                initial={item}
+                isActive={id === activeRepoId}
+                expanded={openRepoId === id}
+                onToggle={() => {
+                  setAddingNew(false);
+                  setOpenRepoId((cur) => (cur === id ? null : id));
+                }}
+                onSave={async (cfg, activate) => {
+                  await onSaveRepo(cfg, activate);
+                  setOpenRepoId(null);
                   onAfterAction?.();
                 }}
-                className="text-xs font-medium text-paper-muted hover:text-red-500 transition py-1"
-              >
-                断开 GitHub 连接
-              </button>
-            ) : (
-              <span className="text-xs text-paper-muted">本地离线存储中</span>
-            )}
+                onActivate={async () => {
+                  await onSelectRepo(id);
+                  onAfterAction?.();
+                }}
+                onDelete={async () => {
+                  await onDeleteRepo(id);
+                  setOpenRepoId(null);
+                }}
+              />
+            );
+          })}
+
+          {/* 新增仓库卡片（默认复用已有 Token，填完仓库名即可保存） */}
+          {addingNew ? (
+            <RepoAccordionCard
+              key="new-repo-card"
+              initial={{
+                repo: '',
+                branch: 'main',
+                token: reusableToken,
+                repoMode: repos.length > 0 ? 'code' : 'notes',
+              }}
+              isNew
+              isActive={false}
+              expanded
+              onToggle={() => setAddingNew(false)}
+              onSave={async (cfg, activate) => {
+                await onSaveRepo(cfg, activate);
+                setAddingNew(false);
+                onAfterAction?.();
+              }}
+              onCancelNew={() => setAddingNew(false)}
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setOpenRepoId(null);
+                setAddingNew(true);
+              }}
+              className="w-full flex items-center justify-center gap-2 min-h-[48px] rounded-[22px] bg-paper-surface border border-dashed border-paper-borderStrong text-[13.5px] font-semibold text-paper-ink hover:bg-paper-sub active:scale-[0.99] transition"
+            >
+              <Plus className="w-4 h-4" />
+              <span>添加 GitHub 仓库</span>
+            </button>
+          )}
+
+          {/* 清空当前仓库本地缓存 */}
+          <div className="rounded-[22px] bg-paper-surface border border-paper-border px-4 py-3 flex items-center justify-between shadow-[0_1px_4px_rgba(0,0,0,0.02)]">
+            <span className="text-xs text-paper-muted">
+              {repos.length > 0 ? '每个仓库独立缓存，切换不串数据' : '当前为本地离线存储'}
+            </span>
             <button
               type="button"
               onClick={async () => {
-                if (window.confirm('清空本地缓存后，如已连接 GitHub 会重新拉取。确定吗？')) {
+                if (window.confirm('清空当前仓库本地缓存后，如已连接 GitHub 会重新拉取。确定吗？')) {
                   await onClearCache();
                   onAfterAction?.();
                 }
               }}
-              className="inline-flex items-center gap-1 text-xs font-medium text-paper-muted hover:text-red-500 transition py-1"
+              className="inline-flex items-center gap-1 text-xs font-medium text-paper-muted hover:text-red-500 transition py-1 shrink-0"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>清空本地缓存</span>
+              <span>清空缓存</span>
             </button>
           </div>
-        </form>
+        </div>
       )}
     </div>
   );

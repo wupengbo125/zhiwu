@@ -8,6 +8,8 @@ import {
   ChevronRight,
   Cloud,
   CloudOff,
+  Code2,
+  FileCode,
   FilePlus,
   FileText,
   Folder,
@@ -17,6 +19,7 @@ import {
   MoreHorizontal,
   Pin,
   PinOff,
+  Plus,
   RefreshCw,
   Search,
   Settings,
@@ -25,7 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import type { FolderTreeNode, GitHubConfig, NoteRecord } from '../types';
-import { getNoteDisplayTitle, getNotePreview } from '../lib/markdown';
+import { getNoteDisplayTitle, getNotePreview, isCodeFile } from '../lib/markdown';
 import { BottomSheet } from './ui/BottomSheet';
 import { SpringPopover, type PopoverAnchor } from './ui/SpringPopover';
 import { SwipeRow, type SwipeAction } from './ui/SwipeRow';
@@ -52,6 +55,8 @@ interface SidebarProps {
   activeFolder: string | null;
   pinnedPaths: Set<string>;
   config: GitHubConfig | null;
+  repos: GitHubConfig[];
+  activeRepoId: string | null;
   isSyncing: boolean;
   syncStatusText: string;
   lastSyncedAt?: number;
@@ -67,6 +72,8 @@ interface SidebarProps {
   onDeleteNote: (path: string) => void;
   onMoveNote: (oldPath: string, targetFolder: string) => Promise<void>;
   onOpenCommandPalette: () => void;
+  onSelectRepo: (repoId: string) => void;
+  onOpenRepoSettings: () => void;
   onSync: () => void;
   onOpenSettings: () => void;
 }
@@ -177,6 +184,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeFolder,
   pinnedPaths,
   config,
+  repos,
+  activeRepoId,
   isSyncing,
   syncStatusText,
   lastSyncedAt,
@@ -192,6 +201,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onDeleteNote,
   onMoveNote,
   onOpenCommandPalette,
+  onSelectRepo,
+  onOpenRepoSettings,
   onSync,
   onOpenSettings,
 }) => {
@@ -210,6 +221,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     anchor: PopoverAnchor;
   } | null>(null);
   const [confirmDeleteFolder, setConfirmDeleteFolder] = useState(false);
+  const [repoMenuAnchor, setRepoMenuAnchor] = useState<PopoverAnchor | null>(null);
 
   // Full-width BottomSheet for typing new subfolder/root folder name
   const [creatingFolderParent, setCreatingFolderParent] = useState<FolderTreeNode | null>(null);
@@ -557,12 +569,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
           style={{ paddingLeft: `${16 + depth * 14}px` }}
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <FileText
-              className={`w-3.5 h-3.5 shrink-0 ${
-                isActive ? 'text-paper-ink' : 'text-paper-muted'
-              }`}
-              strokeWidth={1.75}
-            />
+            {isCodeFile(note.path) ? (
+              <FileCode
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  isActive ? 'text-paper-ink' : 'text-paper-muted'
+                }`}
+                strokeWidth={1.75}
+              />
+            ) : (
+              <FileText
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  isActive ? 'text-paper-ink' : 'text-paper-muted'
+                }`}
+                strokeWidth={1.75}
+              />
+            )}
             <span className="truncate">{node.name}</span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0 md:group-hover:hidden">
@@ -593,13 +614,41 @@ export const Sidebar: React.FC<SidebarProps> = ({
         paddingBottom: 'env(safe-area-inset-bottom, 0px)',
       }}
     >
-      {/* Clean Minimal Brand Header */}
-      <div className="px-5 pt-4 pb-2.5 flex items-baseline justify-between">
-        <span className="font-semibold text-[21px] leading-tight tracking-tight text-paper-ink">
-          纸坞
-        </span>
-        <span className="text-[11.5px] text-paper-muted tabular-nums">
-          {visibleNotes.length} 篇
+      {/* Clean Minimal Brand Header + Quick Repo Switcher */}
+      <div className="px-5 pt-4 pb-2.5 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="font-semibold text-[21px] leading-tight tracking-tight text-paper-ink shrink-0">
+            纸坞
+          </span>
+          {repos.length > 0 && config && (
+            <button
+              type="button"
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                setRepoMenuAnchor({
+                  top: rect.top,
+                  bottom: rect.bottom,
+                  left: rect.left,
+                  right: rect.right,
+                });
+              }}
+              className="inline-flex items-center gap-1 max-w-[170px] px-2.5 py-1 rounded-full bg-paper-sub hover:bg-paper-surface border border-paper-border text-[12px] font-medium text-paper-ink active:scale-95 transition min-w-0"
+              title="切换 GitHub 仓库"
+            >
+              {config.repoMode === 'code' ? (
+                <Code2 className="w-3 h-3 text-paper-muted shrink-0" />
+              ) : (
+                <FileText className="w-3 h-3 text-paper-muted shrink-0" />
+              )}
+              <span className="truncate">
+                {config.label || config.repo.split('/').pop() || config.repo}
+              </span>
+              <ChevronDown className="w-3 h-3 text-paper-muted shrink-0" />
+            </button>
+          )}
+        </div>
+        <span className="text-[11.5px] text-paper-muted tabular-nums shrink-0">
+          {visibleNotes.length} {config?.repoMode === 'code' ? '个文件' : '篇'}
         </span>
       </div>
 
@@ -611,7 +660,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索笔记..."
+            placeholder={config?.repoMode === 'code' ? '搜索文件名或代码...' : '搜索笔记...'}
             className="w-full pl-9 pr-10 py-2 text-[13.5px] rounded-full bg-paper-sub text-paper-ink placeholder:text-paper-muted focus:outline-none focus:bg-paper-surface focus:ring-1 focus:ring-paper-borderStrong transition"
           />
           {query ? (
@@ -935,6 +984,58 @@ export const Sidebar: React.FC<SidebarProps> = ({
             )}
           </div>
         )}
+      </SpringPopover>
+
+      {/* Liquid Glass Repo Switcher Popover (Anchored to top header repo pill) */}
+      <SpringPopover
+        open={!!repoMenuAnchor}
+        anchor={repoMenuAnchor}
+        width={236}
+        onClose={() => setRepoMenuAnchor(null)}
+      >
+        <div className="py-2 text-[14.5px] font-medium text-paper-ink select-none">
+          {repos.map((r) => {
+            const id = r.id || r.repo;
+            const active = id === activeRepoId;
+            const name = r.label || r.repo.split('/').pop() || r.repo;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setRepoMenuAnchor(null);
+                  if (!active) onSelectRepo(id);
+                }}
+                className="w-full flex items-center justify-between gap-2.5 px-4 py-2.5 hover:bg-black/[0.045] active:bg-black/[0.085] transition text-left"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {r.repoMode === 'code' ? (
+                    <Code2 className="w-4 h-4 text-paper-muted shrink-0" strokeWidth={1.85} />
+                  ) : (
+                    <FileText className="w-4 h-4 text-paper-muted shrink-0" strokeWidth={1.85} />
+                  )}
+                  <div className="min-w-0">
+                    <div className="truncate leading-tight font-medium">{name}</div>
+                    <div className="text-[11px] text-paper-muted truncate mt-0.5">{r.repo}</div>
+                  </div>
+                </div>
+                {active && <Check className="w-4 h-4 text-emerald-500 shrink-0" strokeWidth={2.4} />}
+              </button>
+            );
+          })}
+          <div className="my-1.5 mx-4 h-px bg-paper-border" />
+          <button
+            type="button"
+            onClick={() => {
+              setRepoMenuAnchor(null);
+              onOpenRepoSettings();
+            }}
+            className="w-full flex items-center gap-2.5 px-4 h-[42px] text-[13.5px] text-paper-muted hover:text-paper-ink hover:bg-black/[0.045] active:bg-black/[0.085] transition text-left"
+          >
+            <Plus className="w-4 h-4 shrink-0" strokeWidth={1.85} />
+            <span>管理 / 添加仓库</span>
+          </button>
+        </div>
       </SpringPopover>
 
       {/* Full-width BottomSheet for creating a new subfolder / root folder */}

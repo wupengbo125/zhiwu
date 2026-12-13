@@ -1,9 +1,11 @@
 export type NoteSyncStatus = 'synced' | 'dirty' | 'local-only' | 'deleted' | 'conflict';
 
+export type RepoMode = 'notes' | 'code';
+
 export interface NoteRecord {
-  /** Repo-relative path, e.g. "欢迎来到纸坞.md" or "日常/2026-12-13.md" */
+  /** Repo-relative path, e.g. "欢迎来到纸坞.md" or "src/App.tsx" */
   path: string;
-  /** Full Markdown/plain text content */
+  /** Full Markdown/plain text/code content */
   content: string;
   /** Last known GitHub blob SHA (undefined for local-only notes) */
   sha?: string;
@@ -18,12 +20,18 @@ export interface NoteRecord {
 }
 
 export interface GitHubConfig {
+  /** Stable unique ID for multi-repo storage (legacy single repo migrates as "default") */
+  id?: string;
+  /** Optional friendly alias shown in repo switcher */
+  label?: string;
   /** Format: "owner/repo", e.g. "wupengbo125/zhiwu-notes" */
   repo: string;
   /** Branch name, defaults to "main" */
   branch: string;
   /** Fine-grained or classic PAT stored only in local browser */
   token: string;
+  /** "notes" = Markdown/TXT only (default); "code" = full source code & config tree */
+  repoMode?: RepoMode;
 }
 
 export interface WorkspaceMeta {

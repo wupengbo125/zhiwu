@@ -15,6 +15,58 @@ function sanitizeHtml(html: string): string {
     .replace(/javascript:/gi, '');
 }
 
+export function isCodeFile(path: string): boolean {
+  return !/\.(md|markdown|txt)$/i.test(path);
+}
+
+export function getCodeLanguageLabel(path: string): string {
+  const name = (path.split('/').pop() || path).toLowerCase();
+  if (name === 'dockerfile') return 'Dockerfile';
+  if (name === 'makefile') return 'Makefile';
+  const ext = name.includes('.') ? name.split('.').pop() || '' : '';
+  const map: Record<string, string> = {
+    ts: 'TypeScript',
+    tsx: 'TSX',
+    js: 'JavaScript',
+    jsx: 'JSX',
+    mjs: 'JavaScript',
+    cjs: 'JavaScript',
+    py: 'Python',
+    go: 'Go',
+    rs: 'Rust',
+    java: 'Java',
+    kt: 'Kotlin',
+    swift: 'Swift',
+    c: 'C',
+    cpp: 'C++',
+    h: 'C/C++ Header',
+    hpp: 'C++ Header',
+    cs: 'C#',
+    rb: 'Ruby',
+    php: 'PHP',
+    sql: 'SQL',
+    sh: 'Shell',
+    bash: 'Bash',
+    zsh: 'Zsh',
+    json: 'JSON',
+    jsonc: 'JSON',
+    yaml: 'YAML',
+    yml: 'YAML',
+    toml: 'TOML',
+    html: 'HTML',
+    htm: 'HTML',
+    css: 'CSS',
+    scss: 'SCSS',
+    less: 'Less',
+    vue: 'Vue',
+    svelte: 'Svelte',
+    xml: 'XML',
+    graphql: 'GraphQL',
+    proto: 'Protobuf',
+  };
+  return map[ext] || (ext ? ext.toUpperCase() : 'TEXT');
+}
+
 /**
  * Extract H1-H3 headings for Table of Contents outline.
  */
@@ -118,11 +170,14 @@ export function sanitizeFileName(title: string): string {
 }
 
 export function getNoteDisplayTitle(path: string, content?: string): string {
+  const base = path.split('/').pop() || path;
+  if (isCodeFile(path)) {
+    return base;
+  }
   if (content !== undefined && isAutoDraftPath(path)) {
     const first = extractFirstLineTitle(content);
     return first || '未命名笔记';
   }
-  const base = path.split('/').pop() || path;
   return base.replace(/\.(md|markdown|txt)$/i, '');
 }
 
@@ -132,7 +187,6 @@ export function getNotePreview(content: string): string {
     .map((l) => l.trim())
     .filter((l) => l && !l.startsWith('---') && !l.startsWith('```'));
   if (lines.length === 0) return '空白笔记';
-  // If first line is a heading or the only title line, prefer the second line as preview
   const candidate = lines.length > 1 ? lines[1] : lines[0];
   const cleaned = candidate.replace(/^#+\s*/, '').replace(/[*_`~[\]()>]/g, '').trim();
   return cleaned.slice(0, 64) || '空白笔记';

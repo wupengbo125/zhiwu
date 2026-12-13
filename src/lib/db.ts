@@ -1,16 +1,33 @@
 import type { NoteRecord, SyncMeta, WorkspaceMetaRecord } from '../types';
 
-const DB_NAME = 'zhiwu-notes-db';
+const DEFAULT_DB_NAME = 'zhiwu-notes-db';
 const DB_VERSION = 1;
 const NOTES_STORE = 'notes';
 const META_STORE = 'meta';
 
-let dbPromise: Promise<IDBDatabase> | null = null;
+let activeNamespace = 'default';
+const dbPromiseMap = new Map<string, Promise<IDBDatabase>>();
 
-function openDB(): Promise<IDBDatabase> {
-  if (dbPromise) return dbPromise;
-  dbPromise = new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
+function getDbName(namespace = activeNamespace): string {
+  if (!namespace || namespace === 'default') return DEFAULT_DB_NAME;
+  return `zhiwu-repo-${namespace}`;
+}
+
+export function setActiveDbNamespace(namespace?: string | null): void {
+  activeNamespace = namespace && namespace.trim() ? namespace.trim() : 'default';
+}
+
+export function getActiveDbNamespace(): string {
+  return activeNamespace;
+}
+
+function openDB(namespace = activeNamespace): Promise<IDBDatabase> {
+  const dbName = getDbName(namespace);
+  const existing = dbPromiseMap.get(dbName);
+  if (existing) return existing;
+
+  const promise = new Promise<IDBDatabase>((resolve, reject) => {
+    const req = indexedDB.open(dbName, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(NOTES_STORE)) {
@@ -23,11 +40,33 @@ function openDB(): Promise<IDBDatabase> {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
-  return dbPromise;
+
+  dbPromiseMap.set(dbName, promise);
+  return promise;
 }
 
-export async function getAllNotes(): Promise<NoteRecord[]> {
-  const db = await openDB();
+export async function deleteRepoDatabase(namespace: string): Promise<void> {
+  const dbName = getDbName(namespace);
+  const existing = dbPromiseMap.get(dbName);
+  if (existing) {
+    try {
+      const db = await existing;
+      db.close();
+    } catch {
+      // ignore
+    }
+    dbPromiseMap.delete(dbName);
+  }
+  await new Promise<void>((resolve) => {
+    const req = indexedDB.deleteDatabase(dbName);
+    req.onsuccess = () => resolve();
+    req.onerror = () => resolve();
+    req.onblocked = () => resolve();
+  });
+}
+
+export async function getAllNotes(namespace?: string): Promise<NoteRecord[]> {
+  const db = await openDB(namespace);
   return new Promise((resolve, reject) => {
     const tx = db.transaction(NOTES_STORE, 'readonly');
     const req = tx.objectStore(NOTES_STORE).getAll();
@@ -36,8 +75,8 @@ export async function getAllNotes(): Promise<NoteRecord[]> {
   });
 }
 
-export async function getNote(path: string): Promise<NoteRecord | undefined> {
-  const db = await openDB();
+export async function getNote(path: string, namespace?: string): Promise<NoteRecord | undefined> {
+  const db = await openDB(namespace);
   return new Promise((resolve, reject) => {
     const tx = db.transaction(NOTES_STORE, 'readonly');
     const req = tx.objectStore(NOTES_STORE).get(path);
@@ -46,8 +85,8 @@ export async function getNote(path: string): Promise<NoteRecord | undefined> {
   });
 }
 
-export async function saveNote(note: NoteRecord): Promise<void> {
-  const db = await openDB();
+export async function saveNote(note: NoteRecord, namespace?: string): Promise<void> {
+  const db = await openDB(namespace);
   return new Promise((resolve, reject) => {
     const tx = db.transaction(NOTES_STORE, 'readwrite');
     tx.objectStore(NOTES_STORE).put(note);
@@ -56,8 +95,8 @@ export async function saveNote(note: NoteRecord): Promise<void> {
   });
 }
 
-export async function removeNoteRecord(path: string): Promise<void> {
-  const db = await openDB();
+export async function removeNoteRecord(path: string, namespace?: string): Promise<void> {
+  const db = await openDB(namespace);
   return new Promise((resolve, reject) => {
     const tx = db.transaction(NOTES_STORE, 'readwrite');
     tx.objectStore(NOTES_STORE).delete(path);
@@ -66,8 +105,8 @@ export async function removeNoteRecord(path: string): Promise<void> {
   });
 }
 
-export async function clearAllNotes(): Promise<void> {
-  const db = await openDB();
+export async function clearAllNotes(namespace?: string): Promise<void> {
+  const db = await openDB(namespace);
   return new Promise((resolve, reject) => {
     const tx = db.transaction([NOTES_STORE, META_STORE], 'readwrite');
     tx.objectStore(NOTES_STORE).clear();
@@ -77,8 +116,8 @@ export async function clearAllNotes(): Promise<void> {
   });
 }
 
-export async function getSyncMeta(): Promise<SyncMeta> {
-  const db = await openDB();
+export async function getSyncMeta(namespace?: string): Promise<SyncMeta> {
+  const db = await openDB(namespace);
   return new Promise((resolve, reject) => {
     const tx = db.transaction(META_STORE, 'readonly');
     const req = tx.objectStore(META_STORE).get('sync');
@@ -90,8 +129,8 @@ export async function getSyncMeta(): Promise<SyncMeta> {
   });
 }
 
-export async function saveSyncMeta(meta: SyncMeta): Promise<void> {
-  const db = await openDB();
+export async function saveSyncMeta(meta: SyncMeta, namespace?: string): Promise<void> {
+  const db = await openDB(namespace);
   return new Promise((resolve, reject) => {
     const tx = db.transaction(META_STORE, 'readwrite');
     tx.objectStore(META_STORE).put({ key: 'sync', value: meta });
@@ -100,8 +139,8 @@ export async function saveSyncMeta(meta: SyncMeta): Promise<void> {
   });
 }
 
-export async function getWorkspaceMetaRecord(): Promise<WorkspaceMetaRecord | null> {
-  const db = await openDB();
+export async function getWorkspaceMetaRecord(namespace?: string): Promise<WorkspaceMetaRecord | null> {
+  const db = await openDB(namespace);
   return new Promise((resolve, reject) => {
     const tx = db.transaction(META_STORE, 'readonly');
     const req = tx.objectStore(META_STORE).get('workspace');
@@ -113,8 +152,11 @@ export async function getWorkspaceMetaRecord(): Promise<WorkspaceMetaRecord | nu
   });
 }
 
-export async function saveWorkspaceMetaRecord(record: WorkspaceMetaRecord): Promise<void> {
-  const db = await openDB();
+export async function saveWorkspaceMetaRecord(
+  record: WorkspaceMetaRecord,
+  namespace?: string
+): Promise<void> {
+  const db = await openDB(namespace);
   return new Promise((resolve, reject) => {
     const tx = db.transaction(META_STORE, 'readwrite');
     tx.objectStore(META_STORE).put({ key: 'workspace', value: record });

@@ -3,12 +3,15 @@ import { animate, motion, useMotionValue, useTransform } from 'framer-motion';
 import type { GitHubConfig, NoteRecord, WorkspaceMeta } from './types';
 import {
   clearAllNotes,
+  deleteRepoDatabase,
+  getActiveDbNamespace,
   getAllNotes,
   getSyncMeta,
   getWorkspaceMetaRecord,
   removeNoteRecord,
   saveNote,
   saveWorkspaceMetaRecord,
+  setActiveDbNamespace,
 } from './lib/db';
 import { syncWithGitHub } from './lib/sync';
 import {
@@ -34,6 +37,8 @@ import { TocPanel } from './components/TocPanel';
 import { FloatingSpirit } from './components/SpiritPet';
 
 const CONFIG_KEY = 'zhiwu_github_config_v1';
+const REPOS_KEY = 'zhiwu_github_repos_v2';
+const ACTIVE_REPO_KEY = 'zhiwu_active_repo_id_v2';
 const MODE_KEY = 'zhiwu_theme_mode_v2';
 const SKIN_KEY = 'zhiwu_skin_v2';
 const TYPO_KEY = 'zhiwu_typo_v1';
@@ -67,16 +72,48 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
-function loadConfig(): GitHubConfig | null {
+function loadInitialReposState(): { repos: GitHubConfig[]; activeRepoId: string | null } {
   try {
-    const raw = localStorage.getItem(CONFIG_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as GitHubConfig;
-    if (parsed?.repo && parsed?.token) return parsed;
-    return null;
+    const rawList = localStorage.getItem(REPOS_KEY);
+    if (rawList) {
+      const parsed = JSON.parse(rawList);
+      if (Array.isArray(parsed)) {
+        const valid = parsed
+          .filter((r): r is GitHubConfig => !!(r && typeof r.repo === 'string' && r.repo && typeof r.token === 'string' && r.token))
+          .map((r, idx) => ({
+            ...r,
+            id: r.id || (idx === 0 ? 'default' : `repo_${idx}`),
+            branch: r.branch || 'main',
+            repoMode: r.repoMode || 'notes',
+          }));
+        const savedActive = localStorage.getItem(ACTIVE_REPO_KEY);
+        const activeId =
+          savedActive && valid.some((r) => r.id === savedActive)
+            ? savedActive
+            : valid[0]?.id ?? null;
+        return { repos: valid, activeRepoId: activeId };
+      }
+    }
+    // Seamless migration from legacy single-repo config
+    const legacyRaw = localStorage.getItem(CONFIG_KEY);
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw) as GitHubConfig;
+      if (legacy?.repo && legacy?.token) {
+        const migrated: GitHubConfig = {
+          ...legacy,
+          id: 'default',
+          branch: legacy.branch || 'main',
+          repoMode: legacy.repoMode || 'notes',
+        };
+        localStorage.setItem(REPOS_KEY, JSON.stringify([migrated]));
+        localStorage.setItem(ACTIVE_REPO_KEY, migrated.id!);
+        return { repos: [migrated], activeRepoId: migrated.id! };
+      }
+    }
   } catch {
-    return null;
+    // ignore
   }
+  return { repos: [], activeRepoId: null };
 }
 
 function loadThemeMode(): ThemeMode {
@@ -157,9 +194,9 @@ export default function App() {
     loadStringArray(PINNED_FOLDERS_KEY)
   );
 
-  // Layer 2: 4/5 宽度（80%）常驻抽屉，右侧留 1/5 缝隙专用于左滑/点击关闭目录，和条目左滑零冲突
+  // Layer 2: 全屏 100% 宽度常驻抽屉（顶部/空白区左滑平滑关闭，条目左滑归条目自身）
   const calcDrawerWidth = () =>
-    typeof window !== 'undefined' ? Math.round(window.innerWidth * 0.8) : 312;
+    typeof window !== 'undefined' ? window.innerWidth : 390;
   const [drawerWidth, setDrawerWidth] = useState<number>(calcDrawerWidth);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const drawerX = useMotionValue(-calcDrawerWidth());
@@ -325,7 +362,17 @@ export default function App() {
     }
   };
 
-  const [config, setConfig] = useState<GitHubConfig | null>(() => loadConfig());
+  const initialRepos = useMemo(() => {
+    const state = loadInitialReposState();
+    setActiveDbNamespace(state.activeRepoId);
+    return state;
+  }, []);
+  const [repos, setRepos] = useState<GitHubConfig[]>(initialRepos.repos);
+  const [activeRepoId, setActiveRepoId] = useState<string | null>(initialRepos.activeRepoId);
+  const config = useMemo<GitHubConfig | null>(
+    () => repos.find((r) => (r.id || r.repo) === activeRepoId) ?? null,
+    [repos, activeRepoId]
+  );
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => loadThemeMode());
   const [skin, setSkin] = useState<SkinKey>(() => loadSkin());
   const [typography, setTypography] = useState<TypographyPrefs>(() => loadTypography());
@@ -341,6 +388,7 @@ export default function App() {
   const [showDesktopSidebar, setShowDesktopSidebar] = useState(true);
   const [showToc, setShowToc] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<'appearance' | 'sync'>('appearance');
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -452,6 +500,19 @@ export default function App() {
         ? m.emptyFolders
         : [DEFAULT_FOLDER, ...m.emptyFolders];
       setCustomFolders(mergedFolders);
+    } else {
+      const ns = getActiveDbNamespace();
+      if (ns !== 'default') {
+        setFolderOrder([]);
+        setPinnedFolders([]);
+        setPinnedPaths(new Set());
+        setCustomFolders([]);
+      } else {
+        setFolderOrder(loadStringArray(FOLDER_ORDER_KEY));
+        setPinnedFolders(loadStringArray(PINNED_FOLDERS_KEY));
+        setPinnedPaths(loadPinned());
+        setCustomFolders(loadCustomFolders());
+      }
     }
 
     const visible = all
@@ -508,8 +569,9 @@ export default function App() {
   useEffect(() => {
     let mounted = true;
     (async () => {
+      const cfg = initialRepos.repos.find((r) => r.id === initialRepos.activeRepoId) ?? null;
+      setActiveDbNamespace(cfg?.id ?? null);
       const existing = await getAllNotes();
-      const cfg = loadConfig();
       if (existing.length === 0 && !cfg) {
         await saveNote(WELCOME_NOTE);
       }
@@ -977,25 +1039,87 @@ export default function App() {
     if (config) runSync(config, false);
   };
 
-  const handleSaveConfig = async (nextConfig: GitHubConfig) => {
-    localStorage.setItem(CONFIG_KEY, JSON.stringify(nextConfig));
-    setConfig(nextConfig);
-    const welcome = notes.find(
-      (n) =>
-        n.path === WELCOME_NOTE.path &&
-        n.status === 'local-only' &&
-        n.content === WELCOME_NOTE.content
-    );
-    if (welcome) {
-      await removeNoteRecord(welcome.path);
+  const persistRepos = (nextRepos: GitHubConfig[], nextActiveId: string | null) => {
+    setRepos(nextRepos);
+    setActiveRepoId(nextActiveId);
+    localStorage.setItem(REPOS_KEY, JSON.stringify(nextRepos));
+    if (nextActiveId) {
+      localStorage.setItem(ACTIVE_REPO_KEY, nextActiveId);
+    } else {
+      localStorage.removeItem(ACTIVE_REPO_KEY);
     }
-    await runSync(nextConfig, false);
+    const nextActive = nextRepos.find((r) => r.id === nextActiveId) ?? null;
+    if (nextActive) {
+      localStorage.setItem(CONFIG_KEY, JSON.stringify(nextActive));
+    } else {
+      localStorage.removeItem(CONFIG_KEY);
+    }
   };
 
-  const handleDisconnect = () => {
-    localStorage.removeItem(CONFIG_KEY);
-    setConfig(null);
-    showToast('已断开 GitHub 连接，本地笔记不受影响');
+  const handleSelectRepo = async (repoId: string) => {
+    const target = repos.find((r) => (r.id || r.repo) === repoId);
+    if (!target) return;
+    const targetId = target.id || target.repo;
+    setActiveDbNamespace(targetId);
+    persistRepos(repos, targetId);
+    setActivePath(null);
+    setMode('read');
+    await reloadFromDB(null);
+    showToast(`已切换到「${target.label || target.repo.split('/').pop()}」`);
+    if (navigator.onLine) {
+      void runSync(target, false);
+    }
+  };
+
+  const handleSaveRepo = async (nextConfig: GitHubConfig, activate = true) => {
+    const normalized: GitHubConfig = {
+      ...nextConfig,
+      id: nextConfig.id || (repos.length === 0 ? 'default' : `repo_${Date.now().toString(36)}`),
+      branch: nextConfig.branch || 'main',
+      repoMode: nextConfig.repoMode || 'notes',
+    };
+    const exists = repos.some((r) => r.id === normalized.id);
+    const nextRepos = exists
+      ? repos.map((r) => (r.id === normalized.id ? normalized : r))
+      : [...repos, normalized];
+    const nextActiveId = activate ? normalized.id! : activeRepoId || normalized.id!;
+
+    setActiveDbNamespace(nextActiveId);
+    persistRepos(nextRepos, nextActiveId);
+
+    if (nextActiveId === normalized.id) {
+      const existingNotes = await getAllNotes(normalized.id);
+      const welcome = existingNotes.find(
+        (n) =>
+          n.path === WELCOME_NOTE.path &&
+          n.status === 'local-only' &&
+          n.content === WELCOME_NOTE.content
+      );
+      if (welcome) {
+        await removeNoteRecord(welcome.path, normalized.id);
+      }
+      setActivePath(null);
+      setMode('read');
+      await reloadFromDB(null);
+      await runSync(normalized, false);
+    }
+  };
+
+  const handleDeleteRepo = async (repoId: string) => {
+    const nextRepos = repos.filter((r) => (r.id || r.repo) !== repoId);
+    const nextActiveId =
+      activeRepoId === repoId ? (nextRepos[0]?.id ?? null) : activeRepoId;
+    await deleteRepoDatabase(repoId);
+    setActiveDbNamespace(nextActiveId);
+    persistRepos(nextRepos, nextActiveId);
+    setActivePath(null);
+    setMode('read');
+    await reloadFromDB(null);
+    showToast('已移除该仓库配置');
+    const nextActive = nextRepos.find((r) => r.id === nextActiveId);
+    if (nextActive && navigator.onLine) {
+      void runSync(nextActive, true);
+    }
   };
 
   const handleClearCache = async () => {
@@ -1062,6 +1186,8 @@ export default function App() {
             activeFolder={activeFolder}
             pinnedPaths={pinnedPaths}
             config={config}
+            repos={repos}
+            activeRepoId={activeRepoId}
             isSyncing={isSyncing}
             syncStatusText={syncStatusText}
             lastSyncedAt={lastSyncedAt}
@@ -1077,8 +1203,16 @@ export default function App() {
             onDeleteNote={handleDeleteNote}
             onMoveNote={handleMoveNote}
             onOpenCommandPalette={() => setPaletteOpen(true)}
+            onSelectRepo={handleSelectRepo}
+            onOpenRepoSettings={() => {
+              setSettingsSection('sync');
+              setSettingsOpen(true);
+            }}
             onSync={() => runSync(undefined, false)}
-            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenSettings={() => {
+              setSettingsSection('appearance');
+              setSettingsOpen(true);
+            }}
           />
         </div>
       )}
@@ -1108,6 +1242,8 @@ export default function App() {
             activeFolder={activeFolder}
             pinnedPaths={pinnedPaths}
             config={config}
+            repos={repos}
+            activeRepoId={activeRepoId}
             isSyncing={isSyncing}
             syncStatusText={syncStatusText}
             lastSyncedAt={lastSyncedAt}
@@ -1126,9 +1262,15 @@ export default function App() {
               closeMobileDrawer();
               setPaletteOpen(true);
             }}
+            onSelectRepo={handleSelectRepo}
+            onOpenRepoSettings={() => {
+              setSettingsSection('sync');
+              setSettingsOpen(true);
+            }}
             onSync={() => runSync(undefined, false)}
             onOpenSettings={() => {
               // Keep Layer 2 (Directory) completely still underneath Layer 3 (Settings BottomSheet)
+              setSettingsSection('appearance');
               setSettingsOpen(true);
             }}
           />
@@ -1194,7 +1336,9 @@ export default function App() {
       {/* Settings Modal (Works on BOTH Mobile & Desktop, always has X close button!) */}
       {settingsOpen && (
         <SettingsModal
-          config={config}
+          initialSection={settingsSection}
+          repos={repos}
+          activeRepoId={activeRepoId}
           themeMode={themeMode}
           skin={skin}
           typography={typography}
@@ -1207,8 +1351,9 @@ export default function App() {
           onChangeSpirit={setSpirit}
           onChangeSpiritEnabled={setSpiritEnabled}
           onInstallPwa={handleInstallPwa}
-          onSaveConfig={handleSaveConfig}
-          onDisconnect={handleDisconnect}
+          onSaveRepo={handleSaveRepo}
+          onSelectRepo={handleSelectRepo}
+          onDeleteRepo={handleDeleteRepo}
           onClearCache={handleClearCache}
           onClose={() => setSettingsOpen(false)}
         />

@@ -29,7 +29,9 @@ import type { GitHubConfig, NoteRecord } from '../types';
 import type { TypographyPrefs } from '../lib/themes';
 import {
   estimateReadingMinutes,
+  getCodeLanguageLabel,
   getNoteDisplayTitle,
+  isCodeFile,
   renderMarkdown,
   toggleMarkdownTask,
 } from '../lib/markdown';
@@ -124,9 +126,10 @@ export const Editor: React.FC<EditorProps> = ({
   const [uploadingImage, setUploadingImage] = useState(false);
   const [keyboardInset, setKeyboardInset] = useState(0);
 
+  const isCode = note ? isCodeFile(note.path) : false;
   const { title: parsedTitle, body: parsedBody } = useMemo(
-    () => splitTitleAndBody(note?.content || ''),
-    [note?.content]
+    () => (isCode ? { title: '', body: note?.content || '' } : splitTitleAndBody(note?.content || '')),
+    [note?.content, isCode]
   );
 
   useEffect(() => {
@@ -196,7 +199,7 @@ export const Editor: React.FC<EditorProps> = ({
   // Swipe right anywhere on screen to open Left Directory Drawer (ignoring code blocks/tables)
   const updateBody = (nextBody: string) => {
     if (!note) return;
-    onChangeContent(note.path, joinTitleAndBody(parsedTitle, nextBody));
+    onChangeContent(note.path, isCode ? nextBody : joinTitleAndBody(parsedTitle, nextBody));
   };
 
   const updateTitle = (nextTitle: string) => {
@@ -778,8 +781,8 @@ export const Editor: React.FC<EditorProps> = ({
             <div
               className={`flex-1 flex flex-col w-full ${widthClass} mx-auto px-5 md:px-12 pt-[calc(env(safe-area-inset-top,0px)+60px)] md:pt-7`}
             >
-              {/* Title Input with clean placeholder & proportional caret */}
-              <input
+              {/* Title Input with clean placeholder & proportional caret (Markdown notes only) */}
+              {!isCode && <input
                 ref={titleInputRef}
                 type="text"
                 value={parsedTitle}
@@ -792,7 +795,7 @@ export const Editor: React.FC<EditorProps> = ({
                 }}
                 placeholder="请输入标题"
                 className={`w-full bg-transparent text-paper-ink placeholder:text-paper-muted font-bold text-[19px] md:text-[22px] leading-[1.35] pb-2 mb-2.5 border-b border-paper-border focus:outline-none ${fontClass}`}
-              />
+              />}
 
               {/* Body Textarea with crisp leading-[1.65] (no oversized iOS caret!) */}
               <textarea
@@ -958,7 +961,41 @@ export const Editor: React.FC<EditorProps> = ({
             }}
           >
             <div className={`${widthClass} mx-auto`}>
-              {note.content.trim() ? (
+              {isCode ? (
+                <div className="rounded-[20px] border border-paper-border bg-paper-surface overflow-hidden shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+                  <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-paper-sub/70 border-b border-paper-border">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="px-2 py-0.5 rounded-full bg-paper-surface border border-paper-border text-[11px] font-semibold text-paper-ink shrink-0">
+                        {getCodeLanguageLabel(note.path)}
+                      </span>
+                      <span className="text-[12px] font-mono text-paper-muted truncate">
+                        {note.path}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCopyMarkdown}
+                      className="px-2.5 py-1 rounded-full bg-paper-surface border border-paper-border text-[11.5px] font-medium text-paper-ink hover:bg-paper-sub active:scale-95 transition shrink-0"
+                    >
+                      复制代码
+                    </button>
+                  </div>
+                  <div className="overflow-x-auto py-3">
+                    <table className="w-full border-collapse font-mono text-[12.5px] md:text-[13px] leading-[1.62] text-paper-ink">
+                      <tbody>
+                        {note.content.split('\n').map((line, i) => (
+                          <tr key={i} className="hover:bg-paper-sub/45">
+                            <td className="select-none text-right align-top pl-3 pr-3 text-[11px] text-paper-muted/65 tabular-nums w-[1%] whitespace-nowrap">
+                              {i + 1}
+                            </td>
+                            <td className="pr-4 whitespace-pre align-top">{line || ' '}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : note.content.trim() ? (
                 <article
                   onClick={handlePreviewClick}
                   className={`prose-zhiwu ${sizeClass} ${fontClass}`}
@@ -975,7 +1012,9 @@ export const Editor: React.FC<EditorProps> = ({
 
               <footer className="mt-12 pt-4 border-t border-paper-border flex items-center justify-between text-[11.5px] text-paper-muted tabular-nums">
                 <span>
-                  {wordCount} 字 · 约 {readingMinutes} 分钟 · {currentFolderLabel}
+                  {isCode
+                    ? `${note.content.split('\n').length} 行 · ${getCodeLanguageLabel(note.path)} · ${currentFolderLabel}`
+                    : `${wordCount} 字 · 约 ${readingMinutes} 分钟 · ${currentFolderLabel}`}
                 </span>
               </footer>
             </div>
