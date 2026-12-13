@@ -30,7 +30,6 @@ interface SidebarProps {
   syncStatusText: string;
   lastSyncedAt?: number;
   isOnline: boolean;
-  isMobileHome?: boolean;
   onSelectNote: (path: string) => void;
   onSelectFolder: (folder: string | null) => void;
   onCreateNote: (folderPrefix?: string) => void;
@@ -69,6 +68,9 @@ function buildTree(notes: NoteRecord[], customFolders: string[]): FolderTreeNode
     return node;
   };
 
+  // Default directory `raw` always exists so notes always have a clean home
+  ensureFolder('raw');
+
   for (const folder of customFolders) {
     if (folder.trim()) ensureFolder(folder.trim());
   }
@@ -92,10 +94,15 @@ function buildTree(notes: NoteRecord[], customFolders: string[]): FolderTreeNode
   const sortNodes = (nodes: FolderTreeNode[]) => {
     nodes.sort((a, b) => {
       if (a.type !== b.type) return a.type === 'folder' ? -1 : 1;
+      if (a.type === 'folder' && b.type === 'folder') {
+        if (a.path === 'raw') return -1;
+        if (b.path === 'raw') return 1;
+        return a.name.localeCompare(b.name, 'zh-CN');
+      }
       if (a.type === 'file' && b.type === 'file') {
         return (b.note?.updatedAt ?? 0) - (a.note?.updatedAt ?? 0);
       }
-      return a.name.localeCompare(b.name, 'zh-CN');
+      return 0;
     });
     for (const n of nodes) {
       if (n.children) sortNodes(n.children);
@@ -128,7 +135,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   syncStatusText,
   lastSyncedAt,
   isOnline,
-  isMobileHome = false,
   onSelectNote,
   onSelectFolder,
   onCreateNote,
@@ -139,6 +145,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
 }) => {
   const [query, setQuery] = useState('');
+  const [tab, setTab] = useState<'all' | 'pinned'>('all');
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [addingFolder, setAddingFolder] = useState(false);
   const [folderInput, setFolderInput] = useState('');
@@ -185,23 +192,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
     [visibleNotes, customFolders]
   );
 
-  const handleFolderClick = (folderPath: string) => {
-    const isCurrentlySelected = activeFolder === folderPath;
-    if (isCurrentlySelected) {
-      setCollapsed((prev) => ({ ...prev, [folderPath]: !prev[folderPath] }));
-    } else {
-      onSelectFolder(folderPath);
-      setCollapsed((prev) => ({ ...prev, [folderPath]: false }));
-    }
+  const toggleFolder = (folderPath: string) => {
+    onSelectFolder(folderPath);
+    setCollapsed((prev) => ({ ...prev, [folderPath]: !prev[folderPath] }));
   };
 
   const submitNewFolder = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = folderInput.trim().replace(/^\/+|\/+$/g, '');
     if (cleaned) {
-      const fullPath = activeFolder ? `${activeFolder}/${cleaned}` : cleaned;
-      onCreateFolder(fullPath);
-      setCollapsed((prev) => ({ ...prev, [fullPath]: false }));
+      onCreateFolder(cleaned);
+      setCollapsed((prev) => ({ ...prev, [cleaned]: false }));
     }
     setFolderInput('');
     setAddingFolder(false);
@@ -217,8 +218,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return null;
   };
 
-  /* 移动端分组列表渲染：统一苹果备忘录风格的细分割线清单，不再“盒子套盒子” */
-  const renderMobileNode = (node: FolderTreeNode, depth = 0): React.ReactNode => {
+  const renderNode = (node: FolderTreeNode, depth = 0) => {
     if (node.type === 'folder') {
       const isCollapsed = !!collapsed[node.path];
       const isSelectedFolder = activeFolder === node.path;
@@ -226,102 +226,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
       return (
         <div key={node.path}>
           <div
-            className={`flex items-center justify-between pr-3 py-3 cursor-pointer select-none transition-colors ${
-              isSelectedFolder ? 'bg-paper-accentSoft/60' : 'active:bg-paper-sub/60'
-            }`}
-            style={{ paddingLeft: `${16 + depth * 18}px` }}
-            onClick={() => handleFolderClick(node.path)}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              {isCollapsed ? (
-                <ChevronRight className="w-3.5 h-3.5 shrink-0 text-paper-muted/70" />
-              ) : (
-                <ChevronDown className="w-3.5 h-3.5 shrink-0 text-paper-muted/70" />
-              )}
-              {isSelectedFolder ? (
-                <FolderOpen className="w-4 h-4 shrink-0 text-paper-accent" />
-              ) : (
-                <Folder className="w-4 h-4 shrink-0 text-paper-accent/80" />
-              )}
-              <span className="text-[14.5px] font-semibold truncate text-paper-ink">
-                {node.name}
-              </span>
-              <span className="text-[11px] text-paper-muted/80 tabular-nums">{childCount}</span>
-            </div>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onSelectFolder(node.path);
-                onCreateNote(node.path);
-              }}
-              className="w-8 h-8 -mr-1 flex items-center justify-center rounded-full text-paper-muted active:bg-paper-sub"
-              title={`在「${node.name}」下新建笔记`}
-            >
-              <Plus className="w-4 h-4" />
-            </button>
-          </div>
-
-          {!isCollapsed && (
-            <div className="divide-y divide-paper-border border-t border-paper-border/70">
-              {node.children && node.children.length > 0 ? (
-                node.children.map((child) => renderMobileNode(child, depth + 1))
-              ) : (
-                <div
-                  className="text-xs text-paper-muted/70 py-3 pr-4"
-                  style={{ paddingLeft: `${42 + depth * 18}px` }}
-                >
-                  空目录 · 点右侧「+」新建笔记
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      );
-    }
-
-    const note = node.note!;
-    const isPinned = pinnedPaths.has(note.path);
-    return (
-      <button
-        key={note.path}
-        type="button"
-        onClick={() => onSelectNote(note.path)}
-        className="w-full text-left pr-4 py-3.5 active:bg-paper-sub/70 transition-colors block"
-        style={{ paddingLeft: `${16 + depth * 18}px` }}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[15px] font-semibold truncate text-paper-ink leading-snug">
-            {node.name}
-          </span>
-          <div className="flex items-center gap-1.5 shrink-0">
-            {isPinned && <Star className="w-3.5 h-3.5 text-paper-accent fill-current" />}
-            {renderStatusDot(note)}
-          </div>
-        </div>
-        <div className="text-[12.5px] text-paper-muted truncate mt-1 leading-normal">
-          {getNotePreview(note.content)}
-        </div>
-      </button>
-    );
-  };
-
-  /* 桌面端极简树形节点渲染 */
-  const renderDesktopNode = (node: FolderTreeNode, depth = 0) => {
-    if (node.type === 'folder') {
-      const isCollapsed = !!collapsed[node.path];
-      const isSelectedFolder = activeFolder === node.path;
-      const childCount = node.children?.length ?? 0;
-      return (
-        <div key={node.path}>
-          <div
-            className={`group flex items-center justify-between px-2.5 h-[34px] rounded-lg cursor-pointer select-none text-[13px] transition-colors ${
+            className={`flex items-center justify-between pr-1.5 min-h-[40px] md:min-h-[36px] rounded-xl cursor-pointer select-none text-[13.5px] transition-colors ${
               isSelectedFolder
-                ? 'bg-paper-accentSoft text-paper-ink font-semibold'
-                : 'hover:bg-paper-sub/70 text-paper-muted font-medium'
+                ? 'bg-paper-accentSoft/75 text-paper-ink font-semibold'
+                : 'hover:bg-paper-sub/70 text-paper-ink/80 font-medium'
             }`}
             style={{ paddingLeft: `${10 + depth * 14}px` }}
-            onClick={() => handleFolderClick(node.path)}
+            onClick={() => toggleFolder(node.path)}
           >
             <div className="flex items-center gap-1.5 min-w-0">
               {isCollapsed ? (
@@ -332,34 +243,39 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {isSelectedFolder ? (
                 <FolderOpen className="w-3.5 h-3.5 shrink-0 text-paper-accent" />
               ) : (
-                <Folder className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                <Folder className="w-3.5 h-3.5 shrink-0 text-paper-muted" />
               )}
               <span className="truncate">{node.name}</span>
-              <span className="text-[10.5px] opacity-55 tabular-nums">{childCount}</span>
+              <span className="text-[11px] text-paper-muted/75 tabular-nums">{childCount}</span>
             </div>
+
+            {/* ALWAYS VISIBLE + button on every folder row (zero hover-hiding!) */}
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 onSelectFolder(node.path);
+                setCollapsed((prev) => ({ ...prev, [node.path]: false }));
                 onCreateNote(node.path);
               }}
-              className="opacity-0 group-hover:opacity-100 p-1 rounded-md hover:bg-paper-surface transition-opacity"
+              className="w-8 h-8 flex items-center justify-center rounded-lg text-paper-muted hover:text-paper-ink hover:bg-paper-surface active:bg-paper-surface transition-colors shrink-0"
               title={`在「${node.name}」下新建笔记`}
+              aria-label={`在 ${node.name} 下新建笔记`}
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-4 h-4" />
             </button>
           </div>
+
           {!isCollapsed && (
             <div className="space-y-0.5 mt-0.5">
               {node.children && node.children.length > 0 ? (
-                node.children.map((child) => renderDesktopNode(child, depth + 1))
+                node.children.map((child) => renderNode(child, depth + 1))
               ) : (
                 <div
-                  className="text-[11px] text-paper-muted/65 py-1.5"
-                  style={{ paddingLeft: `${30 + depth * 14}px` }}
+                  className="text-[11.5px] text-paper-muted/65 py-1.5"
+                  style={{ paddingLeft: `${32 + depth * 14}px` }}
                 >
-                  空目录
+                  空目录 · 点右侧「+」新建
                 </div>
               )}
             </div>
@@ -371,23 +287,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const note = node.note!;
     const isActive = activePath === note.path;
     const isPinned = pinnedPaths.has(note.path);
-
     return (
       <button
         key={note.path}
         type="button"
         onClick={() => onSelectNote(note.path)}
-        className={`w-full text-left flex items-center justify-between gap-2 px-2.5 h-[36px] rounded-lg text-[13.5px] transition-colors ${
+        className={`w-full text-left flex items-center justify-between gap-2 px-2.5 min-h-[42px] md:min-h-[38px] rounded-xl text-[14px] md:text-[13.5px] transition-all ${
           isActive
-            ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
-            : 'text-paper-ink/80 hover:bg-paper-sub/60'
+            ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm border border-paper-border'
+            : 'text-paper-ink/85 hover:bg-paper-sub/65 active:bg-paper-sub border border-transparent'
         }`}
-        style={{ paddingLeft: `${12 + depth * 14}px` }}
+        style={{ paddingLeft: `${14 + depth * 14}px` }}
       >
         <div className="flex items-center gap-2 min-w-0">
           <FileText
             className={`w-3.5 h-3.5 shrink-0 ${
-              isActive ? 'text-paper-accent' : 'text-paper-muted/75'
+              isActive ? 'text-paper-accent' : 'text-paper-muted'
             }`}
           />
           <span className="truncate">{node.name}</span>
@@ -400,212 +315,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     );
   };
 
-  /* ========================================================================
-     MOBILE LAYER-1 HOME VIEW (纸坞 · 极简大标题 + 分组细线清单)
-     ======================================================================== */
-  if (isMobileHome) {
-    return (
-      <div className="flex-1 flex flex-col min-h-[100dvh] w-full">
-        {/* 极简实底顶栏（不堆图标，只保留右侧两个轻量操作） */}
-        <header className="fixed top-0 left-0 right-0 z-40 zhiwu-mobile-header !border-b-0">
-          <div className="px-5 pb-2 flex items-center justify-between min-h-[42px]">
-            <div className="flex items-center gap-2">
-              <img
-                src="/icons/icon-192.png?v=4"
-                alt="纸坞"
-                className="w-6 h-6 rounded-[7px] shadow-sm"
-              />
-              <span className="text-[13.5px] font-semibold tracking-[0.06em] text-paper-muted">
-                纸坞
-              </span>
-            </div>
-
-            <div className="flex items-center gap-0.5">
-              {config && (
-                <button
-                  type="button"
-                  onClick={onSync}
-                  disabled={isSyncing}
-                  className="w-9 h-9 flex items-center justify-center rounded-full text-paper-muted active:bg-paper-sub"
-                  aria-label="同步"
-                >
-                  <RefreshCw
-                    className={`w-[17px] h-[17px] ${isSyncing ? 'animate-spin text-paper-accent' : ''}`}
-                  />
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setAddingFolder((v) => !v)}
-                className="w-9 h-9 -mr-1.5 flex items-center justify-center rounded-full text-paper-muted active:bg-paper-sub"
-                aria-label="新建目录"
-              >
-                <FolderPlus className="w-[18px] h-[18px]" />
-              </button>
-            </div>
-          </div>
-        </header>
-
-        <div className="flex-1 px-4 pt-[calc(env(safe-area-inset-top,0px)+58px)] pb-[calc(112px+env(safe-area-inset-bottom,0px))] space-y-4">
-          {/* Large Title */}
-          <div className="px-1 flex items-baseline justify-between">
-            <h1 className="text-[26px] font-bold tracking-[-0.02em] text-paper-ink leading-tight">
-              目录
-            </h1>
-            <span className="text-xs text-paper-muted tabular-nums">
-              {visibleNotes.length} 篇
-            </span>
-          </div>
-
-          {/* Inline New Folder Input */}
-          {addingFolder && (
-            <form onSubmit={submitNewFolder} className="flex items-center gap-2">
-              <input
-                type="text"
-                autoFocus
-                value={folderInput}
-                onChange={(e) => setFolderInput(e.target.value)}
-                placeholder={
-                  activeFolder ? `在「${activeFolder}」下新建子目录` : '输入目录名，回车创建'
-                }
-                className="flex-1 px-3.5 py-2.5 text-sm rounded-2xl bg-paper-surface border border-paper-accent text-paper-ink focus:outline-none"
-              />
-              <button type="submit" className="btn-primary px-4 py-2.5 text-xs font-semibold">
-                创建
-              </button>
-            </form>
-          )}
-
-          {/* Clean iOS-style Recessed Search Bar */}
-          <div className="relative flex items-center" data-spirit-perch="bar">
-            <Search className="w-4 h-4 absolute left-3.5 text-paper-muted/80 pointer-events-none" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索"
-              className="w-full pl-9 pr-9 py-2.5 text-[14.5px] rounded-2xl bg-paper-sub/85 text-paper-ink placeholder:text-paper-muted/75 focus:outline-none focus:bg-paper-surface focus:ring-1 focus:ring-paper-accent/40 transition-colors"
-            />
-            {query && (
-              <button
-                type="button"
-                onClick={() => setQuery('')}
-                className="absolute right-3 text-paper-muted"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-
-          {/* Active Folder Context Pill (only when inside a folder) */}
-          {activeFolder && !searchResults && (
-            <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-paper-accentSoft text-xs">
-              <span className="truncate text-paper-ink">
-                新建将放入 <b className="font-semibold">{activeFolder}</b>
-              </span>
-              <button
-                type="button"
-                onClick={() => onSelectFolder(null)}
-                className="text-paper-muted shrink-0 flex items-center gap-0.5"
-              >
-                <span>返回根目录</span>
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-
-          {conflictCount > 0 && (
-            <div className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400 px-3 py-2 rounded-xl bg-amber-500/10">
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-              <span>{conflictCount} 篇笔记有冲突，点开即可合并</span>
-            </div>
-          )}
-
-          {/* Search Results */}
-          {searchResults ? (
-            searchResults.length === 0 ? (
-              <div className="text-center text-xs text-paper-muted py-14">没有找到匹配的笔记</div>
-            ) : (
-              <div className="rounded-2xl bg-paper-surface border border-paper-border overflow-hidden divide-y divide-paper-border">
-                {searchResults.map((note) => (
-                  <button
-                    key={note.path}
-                    type="button"
-                    onClick={() => onSelectNote(note.path)}
-                    className="w-full text-left px-4 py-3.5 active:bg-paper-sub/70 transition-colors block"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[15px] font-semibold truncate text-paper-ink">
-                        {getNoteDisplayTitle(note.path, note.content)}
-                      </span>
-                      {renderStatusDot(note)}
-                    </div>
-                    <div className="text-[12.5px] text-paper-muted truncate mt-1">
-                      {getNotePreview(note.content)}
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )
-          ) : (
-            <div className="space-y-5">
-              {/* Pinned Section (shown naturally only when user has pinned notes) */}
-              {pinnedNotes.length > 0 && (
-                <section className="space-y-1.5">
-                  <div className="px-1.5 flex items-center gap-1 text-[11.5px] font-semibold text-paper-muted tracking-wide">
-                    <Star className="w-3 h-3 text-paper-accent fill-current" />
-                    <span>置顶收藏</span>
-                  </div>
-                  <div data-spirit-perch="card" className="rounded-2xl bg-paper-surface border border-paper-border overflow-hidden divide-y divide-paper-border">
-                    {pinnedNotes.map((note) => (
-                      <button
-                        key={`pin-${note.path}`}
-                        type="button"
-                        onClick={() => onSelectNote(note.path)}
-                        className="w-full text-left px-4 py-3.5 active:bg-paper-sub/70 transition-colors block"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[15px] font-semibold truncate text-paper-ink">
-                            {getNoteDisplayTitle(note.path, note.content)}
-                          </span>
-                          {renderStatusDot(note)}
-                        </div>
-                        <div className="text-[12.5px] text-paper-muted truncate mt-1">
-                          {getNotePreview(note.content)}
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              )}
-
-              {/* Unified Grouped List for Folders & Notes */}
-              <section className="space-y-1.5">
-                {pinnedNotes.length > 0 && (
-                  <div className="px-1.5 text-[11.5px] font-semibold text-paper-muted tracking-wide">
-                    全部笔记
-                  </div>
-                )}
-                {tree.length === 0 ? (
-                  <div className="text-center text-xs text-paper-muted py-16 px-4">
-                    还没有笔记，点右下角写字按钮开始记录
-                  </div>
-                ) : (
-                  <div data-spirit-perch="card" className="rounded-2xl bg-paper-surface border border-paper-border overflow-hidden divide-y divide-paper-border">
-                    {tree.map((node) => renderMobileNode(node, 0))}
-                  </div>
-                )}
-              </section>
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  /* ========================================================================
-     DESKTOP SIDEBAR (极简轻质感侧栏，减少框线堆叠)
-     ======================================================================== */
   return (
     <aside
       className="flex flex-col h-full bg-paper-sidebar border-r border-paper-border"
@@ -615,14 +324,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
       }}
     >
       {/* Brand Header */}
-      <div className="flex items-center justify-between px-4 pt-4 pb-3">
+      <div className="flex items-center justify-between px-4 pt-3.5 pb-2.5">
         <div className="flex items-center gap-2.5">
           <img
             src="/icons/icon-192.png?v=4"
             alt="纸坞"
-            className="w-7 h-7 rounded-[8px] shadow-sm"
+            className="w-7 h-7 rounded-[8px] shadow-sm border border-paper-border"
           />
-          <span className="font-bold text-[15px] tracking-[0.06em]">纸坞</span>
+          <div>
+            <div className="font-bold text-[15px] leading-tight tracking-[0.06em]">纸坞</div>
+            <div className="text-[11px] text-paper-muted leading-tight tabular-nums">
+              {visibleNotes.length} 篇笔记
+            </div>
+          </div>
         </div>
         <div className="flex items-center gap-1">
           <button
@@ -630,18 +344,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={() => setAddingFolder((v) => !v)}
             className="w-8 h-8 flex items-center justify-center rounded-lg text-paper-muted hover:text-paper-ink hover:bg-paper-sub transition"
             title="新建目录"
+            aria-label="新建目录"
           >
             <FolderPlus className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            data-spirit-perch="btn"
-            onClick={() => onCreateNote(activeFolder ?? undefined)}
-            className="btn-primary flex items-center gap-1 px-2.5 h-8 text-xs font-semibold"
-            title={activeFolder ? `在「${activeFolder}」下新建笔记` : '新建笔记'}
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>新建</span>
           </button>
           {onCloseMobile && (
             <button
@@ -664,9 +369,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             autoFocus
             value={folderInput}
             onChange={(e) => setFolderInput(e.target.value)}
-            placeholder={
-              activeFolder ? `在「${activeFolder}」下新建子目录` : '输入目录名，回车创建'
-            }
+            placeholder="输入新目录名，回车创建"
             className="flex-1 px-2.5 py-1.5 text-xs rounded-lg bg-paper-surface border border-paper-accent text-paper-ink focus:outline-none"
           />
           <button type="submit" className="btn-primary px-2.5 py-1.5 text-xs font-semibold">
@@ -675,8 +378,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </form>
       )}
 
-      {/* Search Bar */}
-      <div className="px-3 pb-3 space-y-2">
+      {/* Search Bar + Tabs */}
+      <div className="px-3 pb-2.5 space-y-2">
         <div className="relative flex items-center" data-spirit-perch="bar">
           <Search className="w-3.5 h-3.5 absolute left-3 text-paper-muted pointer-events-none" />
           <input
@@ -706,119 +409,119 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
         </div>
 
-        {activeFolder && !searchResults && (
-          <div className="flex items-center justify-between gap-1.5 px-2.5 py-1 rounded-lg bg-paper-accentSoft text-[11px]">
-            <span className="truncate text-paper-ink">当前目录：{activeFolder}</span>
-            <button
-              type="button"
-              onClick={() => onSelectFolder(null)}
-              className="text-paper-muted hover:text-paper-ink shrink-0"
-              title="回到根目录"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </div>
-        )}
+        <div className="grid grid-cols-2 gap-1 bg-paper-sub p-1 rounded-xl border border-paper-border">
+          <button
+            type="button"
+            onClick={() => setTab('all')}
+            className={`py-1.5 rounded-lg text-xs transition-colors ${
+              tab === 'all'
+                ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
+                : 'text-paper-muted hover:text-paper-ink'
+            }`}
+          >
+            目录
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('pinned')}
+            className={`py-1.5 rounded-lg text-xs transition-colors flex items-center justify-center gap-1 ${
+              tab === 'pinned'
+                ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
+                : 'text-paper-muted hover:text-paper-ink'
+            }`}
+          >
+            <Star className="w-3 h-3" />
+            <span>收藏 ({pinnedNotes.length})</span>
+          </button>
+        </div>
       </div>
 
       {/* Note List / Folder Tree */}
-      <div className="flex-1 overflow-y-auto px-2.5 pb-3 space-y-3">
+      <div className="flex-1 overflow-y-auto px-2.5 pb-2 space-y-0.5">
         {searchResults ? (
           searchResults.length === 0 ? (
             <div className="text-center text-xs text-paper-muted py-10">没有找到匹配的笔记</div>
           ) : (
-            <div className="space-y-0.5">
-              {searchResults.map((note) => {
-                const isActive = activePath === note.path;
-                return (
-                  <button
-                    key={note.path}
-                    type="button"
-                    onClick={() => onSelectNote(note.path)}
-                    className={`w-full text-left px-3 py-2 rounded-lg transition-colors ${
-                      isActive ? 'bg-paper-surface shadow-sm' : 'hover:bg-paper-sub/65'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[13px] font-medium truncate">
-                        {getNoteDisplayTitle(note.path, note.content)}
-                      </span>
-                      {renderStatusDot(note)}
-                    </div>
-                    <div className="text-[11.5px] text-paper-muted truncate mt-0.5">
-                      {getNotePreview(note.content)}
-                    </div>
-                  </button>
-                );
-              })}
+            searchResults.map((note) => {
+              const isActive = activePath === note.path;
+              return (
+                <button
+                  key={note.path}
+                  type="button"
+                  onClick={() => onSelectNote(note.path)}
+                  className={`w-full text-left px-3 py-2.5 rounded-xl transition-colors ${
+                    isActive
+                      ? 'bg-paper-surface shadow-sm border border-paper-border'
+                      : 'hover:bg-paper-sub/65 border border-transparent'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13.5px] font-medium truncate">
+                      {getNoteDisplayTitle(note.path, note.content)}
+                    </span>
+                    {renderStatusDot(note)}
+                  </div>
+                  <div className="text-xs text-paper-muted truncate mt-0.5">
+                    {getNotePreview(note.content)}
+                  </div>
+                </button>
+              );
+            })
+          )
+        ) : tab === 'pinned' ? (
+          pinnedNotes.length === 0 ? (
+            <div className="text-center text-xs text-paper-muted py-12 px-4 leading-relaxed">
+              还没有收藏笔记
             </div>
+          ) : (
+            pinnedNotes.map((note) => {
+              const isActive = activePath === note.path;
+              return (
+                <button
+                  key={note.path}
+                  type="button"
+                  onClick={() => onSelectNote(note.path)}
+                  className={`w-full text-left px-3 py-2.5 rounded-xl transition-colors ${
+                    isActive
+                      ? 'bg-paper-surface shadow-sm border border-paper-border font-semibold'
+                      : 'hover:bg-paper-sub/65 border border-transparent'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13.5px] truncate">
+                      {getNoteDisplayTitle(note.path, note.content)}
+                    </span>
+                    {renderStatusDot(note)}
+                  </div>
+                  <div className="text-xs text-paper-muted truncate mt-0.5">
+                    {getNotePreview(note.content)}
+                  </div>
+                </button>
+              );
+            })
           )
         ) : (
-          <>
-            {pinnedNotes.length > 0 && (
-              <div className="space-y-0.5">
-                <div className="px-2 pb-1 text-[10.5px] font-semibold text-paper-muted/80 tracking-wider">
-                  置顶收藏
-                </div>
-                {pinnedNotes.map((note) => {
-                  const isActive = activePath === note.path;
-                  return (
-                    <button
-                      key={`desk-pin-${note.path}`}
-                      type="button"
-                      onClick={() => onSelectNote(note.path)}
-                      className={`w-full text-left flex items-center justify-between gap-2 px-2.5 h-[34px] rounded-lg text-[13px] transition-colors ${
-                        isActive
-                          ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
-                          : 'text-paper-ink/80 hover:bg-paper-sub/60'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Star className="w-3 h-3 text-paper-accent fill-current shrink-0" />
-                        <span className="truncate">{getNoteDisplayTitle(note.path, note.content)}</span>
-                      </div>
-                      {renderStatusDot(note)}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            <div className="space-y-0.5">
-              {pinnedNotes.length > 0 && (
-                <div className="px-2 pb-1 text-[10.5px] font-semibold text-paper-muted/80 tracking-wider">
-                  全部笔记
-                </div>
-              )}
-              {tree.length === 0 ? (
-                <div className="text-center text-xs text-paper-muted py-12 px-4">
-                  还没有笔记，点右上角「新建」开始记录。
-                </div>
-              ) : (
-                tree.map((node) => renderDesktopNode(node, 0))
-              )}
-            </div>
-          </>
+          tree.map((node) => renderNode(node, 0))
         )}
       </div>
 
-      {/* Footer Sync & Settings Bar (Spirit Perch on Desktop) */}
+      {/* Footer Sync & Settings Bar (Bottom-right Settings Gear) */}
       <div
         data-spirit-perch="dock"
-        className="border-t border-paper-border px-3 py-2 space-y-1.5 bg-paper-sidebar"
+        className="border-t border-paper-border px-3 py-2.5 space-y-2 bg-paper-sidebar"
       >
         {conflictCount > 0 && (
           <div className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400 px-1">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-            <span>{conflictCount} 篇笔记有冲突</span>
+            <span>{conflictCount} 篇笔记有冲突，点开即可合并</span>
           </div>
         )}
-        <div className="flex items-center justify-between gap-1">
+        <div className="flex items-center justify-between gap-1.5">
           <button
             type="button"
             onClick={config ? onSync : onOpenSettings}
             disabled={isSyncing}
-            className="flex-1 flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-paper-sub text-left transition min-w-0"
+            className="flex-1 flex items-center gap-2 px-2.5 py-2 rounded-xl hover:bg-paper-sub text-left transition min-w-0"
           >
             {!isOnline ? (
               <CloudOff className="w-4 h-4 text-paper-muted shrink-0" />
@@ -842,7 +545,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         : formatSyncTime(lastSyncedAt)}
               </div>
               {config && (
-                <div className="text-[10.5px] text-paper-muted truncate">{config.repo}</div>
+                <div className="text-[11px] text-paper-muted truncate">{config.repo}</div>
               )}
             </div>
           </button>
@@ -850,8 +553,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={onOpenSettings}
-            className="w-8 h-8 flex items-center justify-center rounded-lg text-paper-muted hover:text-paper-ink hover:bg-paper-sub transition shrink-0"
+            className="w-9 h-9 flex items-center justify-center rounded-xl text-paper-muted hover:text-paper-ink hover:bg-paper-sub transition shrink-0"
             title="设置"
+            aria-label="设置"
           >
             <Settings className="w-4 h-4" />
           </button>
