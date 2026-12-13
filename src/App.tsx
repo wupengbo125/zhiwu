@@ -246,8 +246,9 @@ export default function App() {
         locked: 'none',
       };
     } else {
-      // 只有在右侧 1/5 缝隙区域（clientX >= drawerWidth）左滑才拉关抽屉；抽屉内部 100% 归目录和条目手势，绝不打架
-      if (t.clientX < drawerWidth) {
+      // 右侧 1/5 缝隙，以及抽屉内的顶栏/空白区/底栏（非可左滑条目）均可左滑关闭目录；条目上左滑 100% 归条目
+      const target = e.target as HTMLElement | null;
+      if (t.clientX < drawerWidth && target?.closest('[data-swipe-row="true"]')) {
         edgeGestureRef.current = null;
         return;
       }
