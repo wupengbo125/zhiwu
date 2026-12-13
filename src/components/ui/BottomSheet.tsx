@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { animate, motion, useMotionValue, useTransform } from 'framer-motion';
 import { X } from 'lucide-react';
 
@@ -14,9 +15,9 @@ interface BottomSheetProps {
 }
 
 /**
- * 统一 iOS 原生底部弹出 Sheet 底座（Framer Motion 真实物理弹簧驱动）：
+ * 统一 iOS 原生底部弹出 Sheet 底座（Portal 到 document.body + Framer Motion 物理弹簧）：
+ * - 始终挂载在 body 顶层，永远 100% 全宽弹出，绝不会被 80% 抽屉裁剪
  * - 120fps GPU 直控下拉跟手 + 带手指初速度的弹簧回弹/收起
- * - 柔和暗遮罩，不缩放底层页面
  */
 export const BottomSheet: React.FC<BottomSheetProps> = ({
   title,
@@ -87,7 +88,6 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     if (dy >= 0) {
       y.set(dy);
     } else {
-      // 向上轻拉阻尼弹性
       y.set(dy * 0.14);
     }
   };
@@ -110,10 +110,10 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     }
   };
 
-  return (
+  const node = (
     <motion.div
       style={{ backgroundColor: backdropBg }}
-      className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-4"
+      className="fixed inset-0 z-[60] flex items-end md:items-center justify-center md:p-4"
       onClick={() => dismiss()}
     >
       <motion.div
@@ -178,4 +178,6 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       </motion.div>
     </motion.div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(node, document.body) : node;
 };

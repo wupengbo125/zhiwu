@@ -27,6 +27,7 @@ import {
 import type { FolderTreeNode, GitHubConfig, NoteRecord } from '../types';
 import { getNoteDisplayTitle, getNotePreview } from '../lib/markdown';
 import { BottomSheet } from './ui/BottomSheet';
+import { SpringPopover, type PopoverAnchor } from './ui/SpringPopover';
 import { SwipeRow, type SwipeAction } from './ui/SwipeRow';
 
 const COLLAPSED_STORAGE_KEY = 'zhiwu_collapsed_folders_v1';
@@ -202,14 +203,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [desktopConfirmId, setDesktopConfirmId] = useState<string | null>(null);
   const [movingNote, setMovingNote] = useState<NoteRecord | null>(null);
 
-  // Folder `···` BottomSheet state
+  // Folder `···` Q-bouncy Popover state
   const [menuFolder, setMenuFolder] = useState<{
     node: FolderTreeNode;
     siblingPaths: string[];
+    anchor: PopoverAnchor;
   } | null>(null);
-  const [subFolderMode, setSubFolderMode] = useState<'none' | 'child' | 'root'>('none');
-  const [subFolderInput, setSubFolderInput] = useState('');
   const [confirmDeleteFolder, setConfirmDeleteFolder] = useState(false);
+
+  // Full-width BottomSheet for typing new subfolder/root folder name
+  const [creatingFolderParent, setCreatingFolderParent] = useState<FolderTreeNode | null>(null);
+  const [subFolderMode, setSubFolderMode] = useState<'child' | 'root'>('child');
+  const [subFolderInput, setSubFolderInput] = useState('');
 
   useEffect(() => {
     try {
@@ -284,34 +289,49 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setCollapsed((prev) => ({ ...prev, [folderPath]: !prev[folderPath] }));
   };
 
-  const openFolderMenu = (node: FolderTreeNode, siblingPaths: string[]) => {
+  const openFolderMenu = (
+    e: React.MouseEvent<HTMLButtonElement>,
+    node: FolderTreeNode,
+    siblingPaths: string[]
+  ) => {
     setOpenSwipeId(null);
-    setSubFolderMode('none');
-    setSubFolderInput('');
     setConfirmDeleteFolder(false);
-    setMenuFolder({ node, siblingPaths });
+    const rect = e.currentTarget.getBoundingClientRect();
+    setMenuFolder({
+      node,
+      siblingPaths,
+      anchor: {
+        top: rect.top,
+        bottom: rect.bottom,
+        left: rect.left,
+        right: rect.right,
+      },
+    });
   };
 
   const closeFolderMenu = () => {
     setMenuFolder(null);
-    setSubFolderMode('none');
-    setSubFolderInput('');
     setConfirmDeleteFolder(false);
   };
 
   const submitSubFolder = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = subFolderInput.trim().replace(/^\/+|\/+$/g, '');
-    if (!cleaned || !menuFolder) return;
+    if (!cleaned || !creatingFolderParent) return;
     const fullPath =
-      subFolderMode === 'child' ? `${menuFolder.node.path}/${cleaned}` : cleaned;
+      subFolderMode === 'child' ? `${creatingFolderParent.path}/${cleaned}` : cleaned;
     onCreateFolder(fullPath);
     if (subFolderMode === 'child') {
-      setCollapsed((prev) => ({ ...prev, [menuFolder.node.path]: false, [fullPath]: false }));
+      setCollapsed((prev) => ({
+        ...prev,
+        [creatingFolderParent.path]: false,
+        [fullPath]: false,
+      }));
     } else {
       setCollapsed((prev) => ({ ...prev, [fullPath]: false }));
     }
-    closeFolderMenu();
+    setCreatingFolderParent(null);
+    setSubFolderInput('');
   };
 
   const triggerDesktopDelete = (id: string, fn: () => void) => {
@@ -482,7 +502,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  openFolderMenu(node, siblingFolderPaths);
+                  openFolderMenu(e, node, siblingFolderPaths);
                 }}
                 className="w-8 h-8 flex items-center justify-center rounded-full text-paper-muted hover:text-paper-ink hover:bg-paper-surface active:scale-95 transition shrink-0"
                 title={`管理「${node.name}」目录`}
@@ -795,197 +815,184 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
 
-      {/* Folder '···' Action BottomSheet (Create Note / Subfolder / Root Folder / Pin / Up / Down / Delete) */}
-      {menuFolder && (
-        <BottomSheet
-          title={menuFolder.node.name}
-          subtitle={menuFolder.node.path.includes('/') ? menuFolder.node.path : undefined}
-          desktopMaxWidth="md:max-w-[360px]"
-          onClose={closeFolderMenu}
-        >
-          <div className="space-y-3">
-            {/* Inline input when creating a subfolder or root folder */}
-            {subFolderMode !== 'none' ? (
-              <form
-                onSubmit={submitSubFolder}
-                className="rounded-[20px] bg-paper-surface border border-paper-border p-3.5 space-y-2.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[13px] font-semibold text-paper-ink">新建目录</span>
-                  <div className="inline-flex bg-paper-sub p-0.5 rounded-full text-[11.5px]">
-                    <button
-                      type="button"
-                      onClick={() => setSubFolderMode('child')}
-                      className={`px-2.5 py-0.5 rounded-full transition ${
-                        subFolderMode === 'child'
-                          ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
-                          : 'text-paper-muted'
-                      }`}
-                    >
-                      子目录
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSubFolderMode('root')}
-                      className={`px-2.5 py-0.5 rounded-full transition ${
-                        subFolderMode === 'root'
-                          ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
-                          : 'text-paper-muted'
-                      }`}
-                    >
-                      根目录
-                    </button>
-                  </div>
-                </div>
-                <input
-                  type="text"
-                  autoFocus
-                  value={subFolderInput}
-                  onChange={(e) => setSubFolderInput(e.target.value)}
-                  placeholder="输入目录名称..."
-                  className="w-full px-3.5 py-2.5 text-[14.5px] rounded-xl bg-paper-sub border border-paper-borderStrong text-paper-ink focus:outline-none"
-                />
-                <div className="flex items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSubFolderMode('none');
-                      setSubFolderInput('');
-                    }}
-                    className="px-3.5 py-2 rounded-full text-[13px] font-medium text-paper-muted hover:bg-paper-sub transition"
-                  >
-                    取消
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={!subFolderInput.trim()}
-                    className="btn-primary px-4 py-2 text-[13px] font-semibold disabled:opacity-40"
-                  >
-                    创建
-                  </button>
-                </div>
-              </form>
-            ) : (
+      {/* Folder '···' Q-bouncy Floating Popover (Anchored directly to the '···' button!) */}
+      <SpringPopover
+        open={!!menuFolder}
+        anchor={menuFolder?.anchor ?? null}
+        width={208}
+        onClose={closeFolderMenu}
+      >
+        {menuFolder && (
+          <div className="py-1.5 text-[14.5px] font-medium text-paper-ink select-none">
+            <button
+              type="button"
+              onClick={() => {
+                const folderPath = menuFolder.node.path;
+                closeFolderMenu();
+                onSelectFolder(folderPath);
+                setCollapsed((prev) => ({ ...prev, [folderPath]: false }));
+                onCreateNote(folderPath);
+              }}
+              className="w-full flex items-center gap-3 px-4 h-[44px] hover:bg-paper-sub/70 active:bg-paper-sub transition text-left"
+            >
+              <FilePlus className="w-[17px] h-[17px] text-paper-muted shrink-0" strokeWidth={1.85} />
+              <span>新建笔记</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const targetNode = menuFolder.node;
+                closeFolderMenu();
+                setSubFolderMode('child');
+                setSubFolderInput('');
+                setCreatingFolderParent(targetNode);
+              }}
+              className="w-full flex items-center gap-3 px-4 h-[44px] hover:bg-paper-sub/70 active:bg-paper-sub transition text-left"
+            >
+              <FolderPlus className="w-[17px] h-[17px] text-paper-muted shrink-0" strokeWidth={1.85} />
+              <span>新建目录</span>
+            </button>
+
+            <div className="my-1 mx-3.5 h-px bg-paper-border/80" />
+
+            <button
+              type="button"
+              onClick={() => {
+                const path = menuFolder.node.path;
+                closeFolderMenu();
+                onTogglePinFolder(path);
+              }}
+              className="w-full flex items-center gap-3 px-4 h-[44px] hover:bg-paper-sub/70 active:bg-paper-sub transition text-left"
+            >
+              {menuFolderPinned ? (
+                <>
+                  <PinOff className="w-[17px] h-[17px] text-paper-accent shrink-0" strokeWidth={1.85} />
+                  <span>取消置顶</span>
+                </>
+              ) : (
+                <>
+                  <Pin className="w-[17px] h-[17px] text-paper-muted shrink-0" strokeWidth={1.85} />
+                  <span>置顶</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              disabled={menuFolderIdx <= 0}
+              onClick={() => {
+                const { node, siblingPaths } = menuFolder;
+                closeFolderMenu();
+                onReorderFolder(node.path, 'up', siblingPaths);
+              }}
+              className="w-full flex items-center gap-3 px-4 h-[44px] hover:bg-paper-sub/70 active:bg-paper-sub transition text-left disabled:opacity-35 disabled:pointer-events-none"
+            >
+              <ArrowUp className="w-[17px] h-[17px] text-paper-muted shrink-0" strokeWidth={1.85} />
+              <span>上移</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={
+                menuFolderIdx < 0 || menuFolderIdx >= menuFolder.siblingPaths.length - 1
+              }
+              onClick={() => {
+                const { node, siblingPaths } = menuFolder;
+                closeFolderMenu();
+                onReorderFolder(node.path, 'down', siblingPaths);
+              }}
+              className="w-full flex items-center gap-3 px-4 h-[44px] hover:bg-paper-sub/70 active:bg-paper-sub transition text-left disabled:opacity-35 disabled:pointer-events-none"
+            >
+              <ArrowDown className="w-[17px] h-[17px] text-paper-muted shrink-0" strokeWidth={1.85} />
+              <span>下移</span>
+            </button>
+
+            {menuFolder.node.path !== 'one' && (
               <>
-                {/* Group 1: Creation actions */}
-                <div className="rounded-[20px] bg-paper-surface border border-paper-border overflow-hidden divide-y divide-paper-border">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const folderPath = menuFolder.node.path;
-                      closeFolderMenu();
-                      onSelectFolder(folderPath);
-                      setCollapsed((prev) => ({ ...prev, [folderPath]: false }));
-                      onCreateNote(folderPath);
-                    }}
-                    className="w-full flex items-center gap-3 px-4 min-h-[48px] text-[14.5px] font-medium text-paper-ink hover:bg-paper-sub/60 active:bg-paper-sub transition"
-                  >
-                    <FilePlus className="w-[18px] h-[18px] text-paper-muted shrink-0" />
-                    <span>新建笔记</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSubFolderMode('child');
-                      setSubFolderInput('');
-                    }}
-                    className="w-full flex items-center gap-3 px-4 min-h-[48px] text-[14.5px] font-medium text-paper-ink hover:bg-paper-sub/60 active:bg-paper-sub transition"
-                  >
-                    <FolderPlus className="w-[18px] h-[18px] text-paper-muted shrink-0" />
-                    <span>新建目录</span>
-                  </button>
-                </div>
-
-                {/* Group 2: Ordering & Pin (synced to GitHub .zhiwu.json) */}
-                <div className="rounded-[20px] bg-paper-surface border border-paper-border overflow-hidden divide-y divide-paper-border">
-                  <button
-                    type="button"
-                    onClick={() => {
+                <div className="my-1 mx-3.5 h-px bg-paper-border/80" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!confirmDeleteFolder) {
+                      setConfirmDeleteFolder(true);
+                    } else {
                       const path = menuFolder.node.path;
                       closeFolderMenu();
-                      onTogglePinFolder(path);
-                    }}
-                    className="w-full flex items-center gap-3 px-4 min-h-[48px] text-[14.5px] font-medium text-paper-ink hover:bg-paper-sub/60 active:bg-paper-sub transition"
-                  >
-                    {menuFolderPinned ? (
-                      <>
-                        <PinOff className="w-[18px] h-[18px] text-paper-accent shrink-0" />
-                        <span>取消置顶</span>
-                      </>
-                    ) : (
-                      <>
-                        <Pin className="w-[18px] h-[18px] text-paper-muted shrink-0" />
-                        <span>置顶</span>
-                      </>
-                    )}
-                  </button>
-
-                  <div className="grid grid-cols-2 divide-x divide-paper-border">
-                    <button
-                      type="button"
-                      disabled={menuFolderIdx <= 0}
-                      onClick={() => {
-                        const { node, siblingPaths } = menuFolder;
-                        onReorderFolder(node.path, 'up', siblingPaths);
-                        closeFolderMenu();
-                      }}
-                      className="flex items-center justify-center gap-2 min-h-[48px] text-[14.5px] font-medium text-paper-ink hover:bg-paper-sub/60 active:bg-paper-sub transition disabled:opacity-35 disabled:pointer-events-none"
-                    >
-                      <ArrowUp className="w-4 h-4 text-paper-muted" />
-                      <span>上移</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={
-                        menuFolderIdx < 0 || menuFolderIdx >= menuFolder.siblingPaths.length - 1
-                      }
-                      onClick={() => {
-                        const { node, siblingPaths } = menuFolder;
-                        onReorderFolder(node.path, 'down', siblingPaths);
-                        closeFolderMenu();
-                      }}
-                      className="flex items-center justify-center gap-2 min-h-[48px] text-[14.5px] font-medium text-paper-ink hover:bg-paper-sub/60 active:bg-paper-sub transition disabled:opacity-35 disabled:pointer-events-none"
-                    >
-                      <ArrowDown className="w-4 h-4 text-paper-muted" />
-                      <span>下移</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Group 3: Delete folder (non-default only) */}
-                {menuFolder.node.path !== 'one' && (
-                  <div className="rounded-[20px] bg-paper-surface border border-paper-border overflow-hidden">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!confirmDeleteFolder) {
-                          setConfirmDeleteFolder(true);
-                        } else {
-                          const path = menuFolder.node.path;
-                          closeFolderMenu();
-                          onDeleteFolder(path);
-                        }
-                      }}
-                      className={`w-full flex items-center justify-center gap-2 min-h-[48px] text-[14.5px] font-semibold transition ${
-                        confirmDeleteFolder
-                          ? 'bg-red-600 text-white'
-                          : 'text-red-500 hover:bg-red-500/10 active:bg-red-500/15'
-                      }`}
-                    >
-                      <Trash2 className="w-[17px] h-[17px]" />
-                      <span>
-                        {confirmDeleteFolder
-                          ? '再次点击确认删除（笔记自动移至 one）'
-                          : '删除目录'}
-                      </span>
-                    </button>
-                  </div>
-                )}
+                      onDeleteFolder(path);
+                    }
+                  }}
+                  className={`w-full flex items-center gap-3 px-4 h-[44px] transition text-left ${
+                    confirmDeleteFolder
+                      ? 'bg-red-500/12 text-red-600 font-semibold'
+                      : 'text-red-500 hover:bg-red-500/10 active:bg-red-500/15'
+                  }`}
+                >
+                  <Trash2 className="w-[17px] h-[17px] shrink-0" strokeWidth={1.85} />
+                  <span>{confirmDeleteFolder ? '再次点击确认删除' : '删除目录'}</span>
+                </button>
               </>
             )}
           </div>
+        )}
+      </SpringPopover>
+
+      {/* Full-width BottomSheet for creating a new subfolder / root folder */}
+      {creatingFolderParent && (
+        <BottomSheet
+          title="新建目录"
+          subtitle={
+            subFolderMode === 'child'
+              ? `位置：${creatingFolderParent.path}/`
+              : '位置：根目录'
+          }
+          desktopMaxWidth="md:max-w-[360px]"
+          onClose={() => {
+            setCreatingFolderParent(null);
+            setSubFolderInput('');
+          }}
+        >
+          <form onSubmit={submitSubFolder} className="space-y-3">
+            <div className="grid grid-cols-2 gap-1 bg-paper-sub p-1 rounded-full text-[13px]">
+              <button
+                type="button"
+                onClick={() => setSubFolderMode('child')}
+                className={`py-1.5 rounded-full transition ${
+                  subFolderMode === 'child'
+                    ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
+                    : 'text-paper-muted'
+                }`}
+              >
+                子目录
+              </button>
+              <button
+                type="button"
+                onClick={() => setSubFolderMode('root')}
+                className={`py-1.5 rounded-full transition ${
+                  subFolderMode === 'root'
+                    ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
+                    : 'text-paper-muted'
+                }`}
+              >
+                根目录
+              </button>
+            </div>
+            <input
+              type="text"
+              autoFocus
+              value={subFolderInput}
+              onChange={(e) => setSubFolderInput(e.target.value)}
+              placeholder="输入目录名称..."
+              className="w-full px-4 py-3 text-[15px] rounded-2xl bg-paper-surface border border-paper-borderStrong text-paper-ink focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!subFolderInput.trim()}
+              className="w-full btn-primary py-3 text-[14.5px] font-semibold disabled:opacity-40"
+            >
+              创建
+            </button>
+          </form>
         </BottomSheet>
       )}
 
