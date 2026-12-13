@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   CheckCircle2,
   ExternalLink,
@@ -6,8 +6,8 @@ import {
   Loader2,
   Sparkles,
   Trash2,
-  X,
 } from 'lucide-react';
+import { BottomSheet } from './ui/BottomSheet';
 import type { GitHubConfig } from '../types';
 import {
   MODE_OPTIONS,
@@ -501,115 +501,14 @@ interface SettingsModalProps extends Omit<SettingsContentProps, 'onAfterAction'>
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, ...props }) => {
-  const [entered, setEntered] = useState(false);
-  const [dragY, setDragY] = useState(0);
-  const [isDragging, setIsDragging] = useState(false);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const startYRef = useRef<number | null>(null);
-  const startTimeRef = useRef<number>(0);
-
-  useEffect(() => {
-    const raf = window.requestAnimationFrame(() => setEntered(true));
-    return () => window.cancelAnimationFrame(raf);
-  }, []);
-
-  const dismissWithSlide = () => {
-    setIsDragging(false);
-    setEntered(false);
-    window.setTimeout(onClose, 220);
-  };
-
-  const handleTouchStart = (e: React.TouchEvent, fromHandle: boolean) => {
-    const scrollTop = scrollRef.current?.scrollTop ?? 0;
-    if (!fromHandle && scrollTop > 2) return;
-    startYRef.current = e.touches[0].clientY;
-    startTimeRef.current = Date.now();
-    setIsDragging(true);
-  };
-
-  const handleTouchMove = (e: React.TouchEvent) => {
-    if (startYRef.current === null) return;
-    const dy = e.touches[0].clientY - startYRef.current;
-    if (dy > 0) {
-      setDragY(dy);
-    } else {
-      setDragY(0);
-    }
-  };
-
-  const handleTouchEnd = () => {
-    if (startYRef.current === null) return;
-    const elapsed = Math.max(1, Date.now() - startTimeRef.current);
-    const velocity = dragY / elapsed;
-    const shouldClose = dragY > 90 || (dragY > 40 && velocity > 0.45);
-    startYRef.current = null;
-    setIsDragging(false);
-    if (shouldClose) {
-      dismissWithSlide();
-    } else {
-      setDragY(0);
-    }
-  };
-
-  const backdropOpacity = entered ? Math.max(0.04, 0.32 * (1 - dragY / 360)) : 0;
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-4"
-      style={{
-        backgroundColor: `rgba(0, 0, 0, ${backdropOpacity})`,
-        transition: isDragging ? 'none' : 'background-color 0.22s ease',
-      }}
-      onClick={dismissWithSlide}
+    <BottomSheet
+      title="设置"
+      fullHeight
+      desktopMaxWidth="md:max-w-[440px]"
+      onClose={onClose}
     >
-      <div
-        data-spirit-modal="true"
-        data-spirit-perch="card"
-        className="w-full md:max-w-[440px] h-[calc(100dvh-max(env(safe-area-inset-top,0px),14px)-10px)] md:h-auto md:max-h-[86dvh] flex flex-col rounded-t-[28px] md:rounded-[28px] zhiwu-sheet overflow-hidden"
-        style={{
-          transform: entered ? `translateY(${dragY}px)` : 'translateY(100%)',
-          transition: isDragging ? 'none' : 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* iOS Top Grabber + Floating Circular X Close Button */}
-        <div
-          className="relative shrink-0 pt-2.5 pb-2 px-5 select-none touch-none cursor-grab active:cursor-grabbing"
-          onTouchStart={(e) => handleTouchStart(e, true)}
-          onTouchMove={handleTouchMove}
-          onTouchEnd={handleTouchEnd}
-        >
-          <div
-            className="mx-auto w-11 h-[5px] rounded-full mb-2"
-            style={{ backgroundColor: 'rgba(120, 120, 128, 0.38)' }}
-          />
-
-          <button
-            type="button"
-            onClick={dismissWithSlide}
-            className="absolute top-3.5 right-4 w-10 h-10 rounded-full zhiwu-pill-float flex items-center justify-center text-paper-ink hover:bg-paper-sub active:scale-95 transition"
-            aria-label="关闭设置"
-          >
-            <X className="w-[18px] h-[18px]" strokeWidth={2} />
-          </button>
-
-          <h2 className="text-[26px] font-semibold tracking-tight text-paper-ink pt-4 pb-1">
-            设置
-          </h2>
-        </div>
-
-        {/* Scrollable Grouped Settings Content (also supports pull-down when scrolled to top) */}
-        <div
-          ref={scrollRef}
-          className="flex-1 overflow-y-auto overscroll-y-contain px-4 pb-6"
-          style={{ paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))' }}
-          onTouchStart={(e) => handleTouchStart(e, false)}
-          onTouchMove={handleTouchMove}
-          onTouchEnd={handleTouchEnd}
-        >
-          <SettingsContent {...props} onAfterAction={onClose} />
-        </div>
-      </div>
-    </div>
+      <SettingsContent {...props} onAfterAction={onClose} />
+    </BottomSheet>
   );
 };

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -10,7 +10,6 @@ import {
   Folder,
   FolderInput,
   FolderOpen,
-  FolderPlus,
   Plus,
   RefreshCw,
   Search,
@@ -21,6 +20,8 @@ import {
 } from 'lucide-react';
 import type { FolderTreeNode, GitHubConfig, NoteRecord } from '../types';
 import { getNoteDisplayTitle, getNotePreview } from '../lib/markdown';
+import { BottomSheet } from './ui/BottomSheet';
+import { SwipeRow, type SwipeAction } from './ui/SwipeRow';
 
 interface SidebarProps {
   notes: NoteRecord[];
@@ -37,12 +38,12 @@ interface SidebarProps {
   onSelectFolder: (folder: string | null) => void;
   onCreateNote: (folderPrefix?: string) => void;
   onCreateFolder: (folderName: string) => void;
+  onDeleteFolder: (folderPath: string) => void;
   onDeleteNote: (path: string) => void;
   onMoveNote: (oldPath: string, targetFolder: string) => Promise<void>;
   onOpenCommandPalette: () => void;
   onSync: () => void;
   onOpenSettings: () => void;
-  onCloseMobile?: () => void;
 }
 
 function buildTree(notes: NoteRecord[], customFolders: string[]): FolderTreeNode[] {
@@ -121,394 +122,6 @@ function formatSyncTime(ts?: number): string {
   ).padStart(2, '0')}`;
 }
 
-/* ==========================================================================
-   iOS Native Swipeable Note Row (左滑露出「移动 / 删除」，桌面端悬停显示图标)
-   ========================================================================== */
-const SWIPE_WIDTH = 124;
-
-interface SwipeableNoteRowProps {
-  note: NoteRecord;
-  title: string;
-  preview?: string;
-  depth?: number;
-  isActive: boolean;
-  isPinned: boolean;
-  isSwipeOpen: boolean;
-  statusDot: React.ReactNode;
-  onSwipeOpen: (path: string | null) => void;
-  onSelect: () => void;
-  onRequestMove: () => void;
-  onDelete: () => void;
-}
-
-const SwipeableNoteRow: React.FC<SwipeableNoteRowProps> = ({
-  note,
-  title,
-  preview,
-  depth = 0,
-  isActive,
-  isPinned,
-  isSwipeOpen,
-  statusDot,
-  onSwipeOpen,
-  onSelect,
-  onRequestMove,
-  onDelete,
-}) => {
-  const [dragOffset, setDragOffset] = useState<number | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const touchStartRef = useRef<{ x: number; y: number; base: number } | null>(null);
-  const horizontalLockRef = useRef<boolean | null>(null);
-
-  useEffect(() => {
-    if (!isSwipeOpen) setConfirmDelete(false);
-  }, [isSwipeOpen]);
-
-  const currentX = dragOffset !== null ? dragOffset : isSwipeOpen ? -SWIPE_WIDTH : 0;
-
-  const handleTouchStart = (e: React.TouchEvent) => {
-    const t = e.touches[0];
-    if (!t) return;
-    touchStartRef.current = { x: t.clientX, y: t.clientY, base: isSwipeOpen ? -SWIPE_WIDTH : 0 };
-    horizontalLockRef.current = null;
-  };
-
-  const handleTouchMove = (e: React.TouchEvent) => {
-    if (!touchStartRef.current) return;
-    const t = e.touches[0];
-    if (!t) return;
-    const dx = t.clientX - touchStartRef.current.x;
-    const dy = t.clientY - touchStartRef.current.y;
-
-    if (horizontalLockRef.current === null) {
-      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-      horizontalLockRef.current = Math.abs(dx) > Math.abs(dy) * 1.15;
-    }
-
-    if (!horizontalLockRef.current) return;
-
-    // Intercept horizontal swipe on this row so the outer drawer doesn't close by mistake
-    e.stopPropagation();
-    const raw = touchStartRef.current.base + dx;
-    const clamped = Math.max(-SWIPE_WIDTH - 14, Math.min(0, raw));
-    setDragOffset(clamped);
-  };
-
-  const handleTouchEnd = (e: React.TouchEvent) => {
-    if (horizontalLockRef.current && dragOffset !== null) {
-      e.stopPropagation();
-      if (dragOffset < -SWIPE_WIDTH * 0.42) {
-        onSwipeOpen(note.path);
-      } else {
-        onSwipeOpen(null);
-      }
-    }
-    touchStartRef.current = null;
-    horizontalLockRef.current = null;
-    setDragOffset(null);
-  };
-
-  const roundedClass = preview ? 'rounded-[18px]' : 'rounded-[16px]';
-
-  return (
-    <div
-      className={`relative overflow-hidden ${roundedClass} select-none`}
-      onTouchStart={handleTouchStart}
-      onTouchMove={handleTouchMove}
-      onTouchEnd={handleTouchEnd}
-    >
-      {/* Revealed Right Swipe Actions (Mobile) */}
-      <div
-        className="md:hidden absolute inset-y-0 right-0 flex items-stretch"
-        style={{ width: SWIPE_WIDTH }}
-      >
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onSwipeOpen(null);
-            onRequestMove();
-          }}
-          className="flex-1 bg-slate-500 text-white flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium active:opacity-85"
-          aria-label="移动目录"
-        >
-          <FolderInput className="w-4 h-4" />
-          <span>移动</span>
-        </button>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            if (!confirmDelete) {
-              setConfirmDelete(true);
-            } else {
-              onSwipeOpen(null);
-              onDelete();
-            }
-          }}
-          className={`flex-1 text-white flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
-            confirmDelete ? 'bg-red-700' : 'bg-red-500 active:bg-red-600'
-          }`}
-          aria-label="删除笔记"
-        >
-          <Trash2 className="w-4 h-4" />
-          <span>{confirmDelete ? '确认' : '删除'}</span>
-        </button>
-      </div>
-
-      {/* Foreground Sliding Row */}
-      <div
-        className={`group relative z-10 flex items-center justify-between gap-2 bg-paper-sidebar ${roundedClass} ${
-          isActive
-            ? '!bg-paper-sub text-paper-ink font-semibold'
-            : 'text-paper-ink hover:bg-paper-sub active:bg-paper-sub'
-        }`}
-        style={{
-          transform: `translate3d(${currentX}px, 0, 0)`,
-          transition:
-            dragOffset !== null ? 'none' : 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)',
-        }}
-      >
-        <button
-          type="button"
-          onClick={() => {
-            if (isSwipeOpen) {
-              onSwipeOpen(null);
-              return;
-            }
-            onSelect();
-          }}
-          className={`flex-1 min-w-0 text-left ${
-            preview
-              ? 'px-4 py-2.5'
-              : 'flex items-center justify-between gap-2 pr-3 min-h-[42px] md:min-h-[38px]'
-          }`}
-          style={preview ? undefined : { paddingLeft: `${16 + depth * 14}px` }}
-        >
-          {preview ? (
-            <>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[14px] font-medium truncate">{title}</span>
-                {statusDot}
-              </div>
-              <div className="text-xs text-paper-muted truncate mt-0.5">{preview}</div>
-            </>
-          ) : (
-            <>
-              <div className="flex items-center gap-2.5 min-w-0">
-                <FileText
-                  className={`w-3.5 h-3.5 shrink-0 ${
-                    isActive ? 'text-paper-ink' : 'text-paper-muted'
-                  }`}
-                  strokeWidth={1.75}
-                />
-                <span className="text-[14.5px] md:text-[13.5px] truncate">{title}</span>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0 md:group-hover:hidden">
-                {isPinned && <Star className="w-3 h-3 text-paper-ink fill-current" />}
-                {statusDot}
-              </div>
-            </>
-          )}
-        </button>
-
-        {/* Desktop Hover Quick Actions (Move / Delete) */}
-        <div className="hidden md:flex items-center gap-0.5 pr-2 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onRequestMove();
-            }}
-            className="w-7 h-7 rounded-full flex items-center justify-center text-paper-muted hover:text-paper-ink hover:bg-paper-surface transition"
-            title="移动到其他目录"
-          >
-            <FolderInput className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              if (!confirmDelete) {
-                setConfirmDelete(true);
-                window.setTimeout(() => setConfirmDelete(false), 3000);
-              } else {
-                onDelete();
-              }
-            }}
-            className={`h-7 rounded-full flex items-center justify-center transition ${
-              confirmDelete
-                ? 'px-2 bg-red-600 text-white text-[11px] font-semibold'
-                : 'w-7 text-paper-muted hover:text-red-500 hover:bg-red-500/10'
-            }`}
-            title={confirmDelete ? '再次点击确认删除' : '删除笔记'}
-          >
-            {confirmDelete ? '确认' : <Trash2 className="w-3.5 h-3.5" />}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-/* ==========================================================================
-   iOS Native Bottom Sheet for Moving a Note to Another Folder
-   ========================================================================== */
-interface MoveNoteSheetProps {
-  noteTitle: string;
-  currentFolder: string;
-  folders: string[];
-  onSelectFolder: (folder: string) => void;
-  onClose: () => void;
-}
-
-const MoveNoteSheet: React.FC<MoveNoteSheetProps> = ({
-  noteTitle,
-  currentFolder,
-  folders,
-  onSelectFolder,
-  onClose,
-}) => {
-  const [newFolderName, setNewFolderName] = useState('');
-  const [entered, setEntered] = useState(false);
-  const [dragY, setDragY] = useState(0);
-  const [isDragging, setIsDragging] = useState(false);
-  const startYRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    const raf = window.requestAnimationFrame(() => setEntered(true));
-    return () => window.cancelAnimationFrame(raf);
-  }, []);
-
-  const dismiss = () => {
-    setIsDragging(false);
-    setEntered(false);
-    window.setTimeout(onClose, 200);
-  };
-
-  const pick = (folder: string) => {
-    setEntered(false);
-    window.setTimeout(() => {
-      onClose();
-      onSelectFolder(folder);
-    }, 160);
-  };
-
-  const handleCreateAndMove = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = newFolderName.trim().replace(/^\/+|\/+$/g, '');
-    if (!cleaned) return;
-    pick(cleaned);
-  };
-
-  const backdropOpacity = entered ? Math.max(0.04, 0.34 * (1 - dragY / 300)) : 0;
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-4"
-      style={{
-        backgroundColor: `rgba(0, 0, 0, ${backdropOpacity})`,
-        transition: isDragging ? 'none' : 'background-color 0.2s ease',
-      }}
-      onClick={dismiss}
-    >
-      <div
-        data-spirit-modal="true"
-        data-spirit-perch="card"
-        className="w-full md:max-w-[380px] flex flex-col rounded-t-[28px] md:rounded-[28px] zhiwu-sheet overflow-hidden"
-        style={{
-          transform: entered ? `translateY(${dragY}px)` : 'translateY(100%)',
-          transition: isDragging ? 'none' : 'transform 0.25s cubic-bezier(0.22, 1, 0.36, 1)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div
-          className="pt-2.5 pb-3 px-5 select-none touch-none"
-          onTouchStart={(e) => {
-            startYRef.current = e.touches[0].clientY;
-            setIsDragging(true);
-          }}
-          onTouchMove={(e) => {
-            if (startYRef.current === null) return;
-            const dy = e.touches[0].clientY - startYRef.current;
-            setDragY(dy > 0 ? dy : 0);
-          }}
-          onTouchEnd={() => {
-            setIsDragging(false);
-            if (dragY > 72) dismiss();
-            else setDragY(0);
-            startYRef.current = null;
-          }}
-        >
-          <div
-            className="mx-auto w-11 h-[5px] rounded-full mb-3"
-            style={{ backgroundColor: 'rgba(120, 120, 128, 0.38)' }}
-          />
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="text-[16px] font-semibold text-paper-ink">移动笔记</div>
-              <div className="text-xs text-paper-muted truncate mt-0.5">{noteTitle}</div>
-            </div>
-            <button
-              type="button"
-              onClick={dismiss}
-              className="w-8 h-8 rounded-full zhiwu-pill-float flex items-center justify-center text-paper-muted shrink-0"
-              aria-label="关闭"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        <div
-          className="px-4 space-y-3 overflow-y-auto max-h-[60dvh]"
-          style={{ paddingBottom: 'max(22px, env(safe-area-inset-bottom, 0px))' }}
-        >
-          <div className="rounded-[20px] bg-paper-surface border border-paper-border overflow-hidden divide-y divide-paper-border">
-            {folders.map((folder) => {
-              const isCurrent = folder === currentFolder;
-              return (
-                <button
-                  key={folder}
-                  type="button"
-                  onClick={() => pick(folder)}
-                  className="w-full flex items-center justify-between gap-3 px-4 min-h-[48px] text-[14.5px] text-paper-ink hover:bg-paper-sub/60 active:bg-paper-sub transition"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <Folder className="w-[18px] h-[18px] text-paper-muted shrink-0" />
-                    <span className="truncate font-medium">{folder}</span>
-                  </div>
-                  {isCurrent && <Check className="w-4 h-4 text-paper-accent shrink-0" />}
-                </button>
-              );
-            })}
-          </div>
-
-          <form onSubmit={handleCreateAndMove} className="flex items-center gap-2">
-            <div className="relative flex-1 flex items-center">
-              <FolderPlus className="w-4 h-4 absolute left-3.5 text-paper-muted pointer-events-none" />
-              <input
-                type="text"
-                value={newFolderName}
-                onChange={(e) => setNewFolderName(e.target.value)}
-                placeholder="或输入新目录名并移入..."
-                className="w-full pl-9 pr-3 py-2.5 text-sm rounded-full bg-paper-surface border border-paper-border text-paper-ink placeholder:text-paper-muted focus:outline-none focus:border-paper-accent"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={!newFolderName.trim()}
-              className="btn-primary px-4 py-2.5 text-xs font-semibold disabled:opacity-40 shrink-0"
-            >
-              移入
-            </button>
-          </form>
-        </div>
-      </div>
-    </div>
-  );
-};
-
 export const Sidebar: React.FC<SidebarProps> = ({
   notes,
   customFolders,
@@ -524,22 +137,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectFolder,
   onCreateNote,
   onCreateFolder,
+  onDeleteFolder,
   onDeleteNote,
   onMoveNote,
   onOpenCommandPalette,
   onSync,
   onOpenSettings,
-  onCloseMobile,
 }) => {
   const [query, setQuery] = useState('');
-  const [searchOpen, setSearchOpen] = useState(false);
   const [tab, setTab] = useState<'all' | 'pinned'>('all');
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [addingFolder, setAddingFolder] = useState(false);
   const [folderInput, setFolderInput] = useState('');
-  const [openSwipePath, setOpenSwipePath] = useState<string | null>(null);
+  const [openSwipeId, setOpenSwipeId] = useState<string | null>(null);
+  const [desktopConfirmId, setDesktopConfirmId] = useState<string | null>(null);
   const [movingNote, setMovingNote] = useState<NoteRecord | null>(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const visibleNotes = useMemo(
     () => notes.filter((n) => n.status !== 'deleted'),
@@ -593,15 +205,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     [visibleNotes, customFolders]
   );
 
+  // Single-tap immediate collapse/expand — zero double-tap friction!
   const toggleFolder = (folderPath: string) => {
-    setOpenSwipePath(null);
-    const isSelected = activeFolder === folderPath;
-    if (isSelected) {
-      setCollapsed((prev) => ({ ...prev, [folderPath]: !prev[folderPath] }));
-    } else {
-      onSelectFolder(folderPath);
-      setCollapsed((prev) => ({ ...prev, [folderPath]: false }));
-    }
+    setOpenSwipeId(null);
+    onSelectFolder(folderPath);
+    setCollapsed((prev) => ({ ...prev, [folderPath]: !prev[folderPath] }));
   };
 
   const submitNewFolder = (e: React.FormEvent) => {
@@ -615,13 +223,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setAddingFolder(false);
   };
 
-  const toggleSearch = () => {
-    if (searchOpen) {
-      setSearchOpen(false);
-      setQuery('');
+  const triggerDesktopDelete = (id: string, fn: () => void) => {
+    if (desktopConfirmId !== id) {
+      setDesktopConfirmId(id);
+      window.setTimeout(() => {
+        setDesktopConfirmId((cur) => (cur === id ? null : cur));
+      }, 3000);
     } else {
-      setSearchOpen(true);
-      requestAnimationFrame(() => searchInputRef.current?.focus());
+      setDesktopConfirmId(null);
+      fn();
     }
   };
 
@@ -635,52 +245,152 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return null;
   };
 
+  const makeNoteActions = (note: NoteRecord): SwipeAction[] => [
+    {
+      key: 'move',
+      label: '移动到',
+      icon: <FolderInput className="w-[15px] h-[15px]" strokeWidth={2.1} />,
+      pillClass: 'bg-amber-500 active:bg-amber-600',
+      onTrigger: () => setMovingNote(note),
+    },
+    {
+      key: 'delete',
+      label: '删除',
+      confirmLabel: '确认',
+      icon: <Trash2 className="w-[15px] h-[15px]" strokeWidth={2.1} />,
+      pillClass: 'bg-red-500 active:bg-red-600',
+      confirmPillClass: 'bg-red-700',
+      onTrigger: () => onDeleteNote(note.path),
+    },
+  ];
+
+  const renderNoteDesktopActions = (note: NoteRecord) => {
+    const id = `note:${note.path}`;
+    const confirming = desktopConfirmId === id;
+    return (
+      <div className="hidden md:flex items-center gap-0.5 pr-2 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setMovingNote(note);
+          }}
+          className="w-7 h-7 rounded-full flex items-center justify-center text-paper-muted hover:text-paper-ink hover:bg-paper-surface transition"
+          title="移动到其他目录"
+        >
+          <FolderInput className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            triggerDesktopDelete(id, () => onDeleteNote(note.path));
+          }}
+          className={`h-7 rounded-full flex items-center justify-center transition ${
+            confirming
+              ? 'px-2 bg-red-600 text-white text-[11px] font-semibold'
+              : 'w-7 text-paper-muted hover:text-red-500 hover:bg-red-500/10'
+          }`}
+          title={confirming ? '再次点击确认删除' : '删除笔记'}
+        >
+          {confirming ? '确认' : <Trash2 className="w-3.5 h-3.5" />}
+        </button>
+      </div>
+    );
+  };
+
   const renderNode = (node: FolderTreeNode, depth = 0) => {
     if (node.type === 'folder') {
       const isCollapsed = !!collapsed[node.path];
       const isSelectedFolder = activeFolder === node.path;
       const childCount = node.children?.length ?? 0;
+      const canDeleteFolder = node.path !== 'one';
+      const folderId = `folder:${node.path}`;
+      const desktopConfirming = desktopConfirmId === folderId;
+
+      const folderActions: SwipeAction[] = canDeleteFolder
+        ? [
+            {
+              key: 'delete-folder',
+              label: '删目录',
+              confirmLabel: '确认',
+              icon: <Trash2 className="w-[15px] h-[15px]" strokeWidth={2.1} />,
+              pillClass: 'bg-red-500 active:bg-red-600',
+              confirmPillClass: 'bg-red-700',
+              onTrigger: () => onDeleteFolder(node.path),
+            },
+          ]
+        : [];
+
       return (
         <div key={node.path}>
-          <div
-            className={`flex items-center justify-between pr-1.5 min-h-[42px] md:min-h-[38px] rounded-full cursor-pointer select-none text-[14px] md:text-[13.5px] transition-colors ${
-              isSelectedFolder
-                ? 'bg-paper-sub text-paper-ink font-semibold'
-                : 'hover:bg-paper-sub text-paper-ink font-medium'
-            }`}
-            style={{ paddingLeft: `${12 + depth * 14}px` }}
-            onClick={() => toggleFolder(node.path)}
+          <SwipeRow
+            id={folderId}
+            isOpen={openSwipeId === folderId}
+            onOpenChange={setOpenSwipeId}
+            actions={folderActions}
+            roundedClass="rounded-[16px]"
           >
-            <div className="flex items-center gap-2 min-w-0">
-              {isCollapsed ? (
-                <ChevronRight className="w-3.5 h-3.5 shrink-0 text-paper-muted" />
-              ) : (
-                <ChevronDown className="w-3.5 h-3.5 shrink-0 text-paper-muted" />
-              )}
-              {isSelectedFolder ? (
-                <FolderOpen className="w-4 h-4 shrink-0 text-paper-ink" strokeWidth={1.75} />
-              ) : (
-                <Folder className="w-4 h-4 shrink-0 text-paper-muted" strokeWidth={1.75} />
-              )}
-              <span className="truncate">{node.name}</span>
-              <span className="text-[11px] text-paper-muted tabular-nums">{childCount}</span>
-            </div>
-
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onSelectFolder(node.path);
-                setCollapsed((prev) => ({ ...prev, [node.path]: false }));
-                onCreateNote(node.path);
-              }}
-              className="w-8 h-8 flex items-center justify-center rounded-full text-paper-muted hover:text-paper-ink hover:bg-paper-surface active:scale-95 transition shrink-0"
-              title={`在「${node.name}」下新建笔记`}
-              aria-label={`在 ${node.name} 下新建笔记`}
+            <div
+              className={`flex items-center justify-between pr-1.5 min-h-[44px] md:min-h-[38px] rounded-[16px] cursor-pointer select-none text-[14px] md:text-[13.5px] transition-colors ${
+                isSelectedFolder
+                  ? 'bg-paper-sub text-paper-ink font-semibold'
+                  : 'hover:bg-paper-sub text-paper-ink font-medium'
+              }`}
+              style={{ paddingLeft: `${12 + depth * 14}px` }}
+              onClick={() => toggleFolder(node.path)}
             >
-              <Plus className="w-4 h-4" strokeWidth={1.9} />
-            </button>
-          </div>
+              <div className="flex items-center gap-2 min-w-0">
+                {isCollapsed ? (
+                  <ChevronRight className="w-3.5 h-3.5 shrink-0 text-paper-muted" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5 shrink-0 text-paper-muted" />
+                )}
+                {isSelectedFolder ? (
+                  <FolderOpen className="w-4 h-4 shrink-0 text-paper-ink" strokeWidth={1.75} />
+                ) : (
+                  <Folder className="w-4 h-4 shrink-0 text-paper-muted" strokeWidth={1.75} />
+                )}
+                <span className="truncate">{node.name}</span>
+                <span className="text-[11px] text-paper-muted tabular-nums">{childCount}</span>
+              </div>
+
+              <div className="flex items-center gap-0.5 shrink-0">
+                {canDeleteFolder && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      triggerDesktopDelete(folderId, () => onDeleteFolder(node.path));
+                    }}
+                    className={`hidden md:flex h-7 rounded-full items-center justify-center transition ${
+                      desktopConfirming
+                        ? 'px-2 bg-red-600 text-white text-[11px] font-semibold opacity-100'
+                        : 'w-7 opacity-0 group-hover:opacity-100 text-paper-muted hover:text-red-500 hover:bg-red-500/10'
+                    }`}
+                    title={desktopConfirming ? '再次点击确认删除目录' : '删除目录'}
+                  >
+                    {desktopConfirming ? '确认' : <Trash2 className="w-3.5 h-3.5" />}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectFolder(node.path);
+                    setCollapsed((prev) => ({ ...prev, [node.path]: false }));
+                    onCreateNote(node.path);
+                  }}
+                  className="w-8 h-8 flex items-center justify-center rounded-full text-paper-muted hover:text-paper-ink hover:bg-paper-surface active:scale-95 transition shrink-0"
+                  title={`在「${node.name}」下新建笔记`}
+                  aria-label={`在 ${node.name} 下新建笔记`}
+                >
+                  <Plus className="w-4 h-4" strokeWidth={1.9} />
+                </button>
+              </div>
+            </div>
+          </SwipeRow>
 
           {!isCollapsed && (
             <div className="space-y-0.5 mt-0.5">
@@ -701,21 +411,45 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
 
     const note = node.note!;
+    const isActive = activePath === note.path;
+    const isPinned = pinnedPaths.has(note.path);
+    const noteId = `note:${note.path}`;
+
     return (
-      <SwipeableNoteRow
+      <SwipeRow
         key={note.path}
-        note={note}
-        title={node.name}
-        depth={depth}
-        isActive={activePath === note.path}
-        isPinned={pinnedPaths.has(note.path)}
-        isSwipeOpen={openSwipePath === note.path}
-        statusDot={renderStatusDot(note)}
-        onSwipeOpen={setOpenSwipePath}
-        onSelect={() => onSelectNote(note.path)}
-        onRequestMove={() => setMovingNote(note)}
-        onDelete={() => onDeleteNote(note.path)}
-      />
+        id={noteId}
+        isOpen={openSwipeId === noteId}
+        onOpenChange={setOpenSwipeId}
+        actions={makeNoteActions(note)}
+        desktopActions={renderNoteDesktopActions(note)}
+        roundedClass="rounded-[16px]"
+      >
+        <button
+          type="button"
+          onClick={() => onSelectNote(note.path)}
+          className={`w-full text-left flex items-center justify-between gap-2 pr-3 min-h-[46px] md:min-h-[38px] rounded-[16px] text-[14.5px] md:text-[13.5px] transition-colors ${
+            isActive
+              ? 'bg-paper-sub text-paper-ink font-semibold'
+              : 'text-paper-ink hover:bg-paper-sub active:bg-paper-sub'
+          }`}
+          style={{ paddingLeft: `${16 + depth * 14}px` }}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <FileText
+              className={`w-3.5 h-3.5 shrink-0 ${
+                isActive ? 'text-paper-ink' : 'text-paper-muted'
+              }`}
+              strokeWidth={1.75}
+            />
+            <span className="truncate">{node.name}</span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0 md:group-hover:hidden">
+            {isPinned && <Star className="w-3 h-3 text-paper-ink fill-current" />}
+            {renderStatusDot(note)}
+          </div>
+        </button>
+      </SwipeRow>
     );
   };
 
@@ -727,76 +461,48 @@ export const Sidebar: React.FC<SidebarProps> = ({
         paddingBottom: 'env(safe-area-inset-bottom, 0px)',
       }}
     >
-      {/* Airy Header */}
-      <div className="flex items-center justify-between px-5 pt-4 pb-3">
-        <div className="flex items-center gap-2.5">
-          <span className="font-semibold text-[20px] leading-tight tracking-tight text-paper-ink">
-            纸坞
-          </span>
-        </div>
+      {/* Clean Minimal Brand Header (Zero redundant search/close buttons) */}
+      <div className="px-5 pt-4 pb-2.5 flex items-baseline justify-between">
+        <span className="font-semibold text-[21px] leading-tight tracking-tight text-paper-ink">
+          纸坞
+        </span>
+        <span className="text-[11.5px] text-paper-muted tabular-nums">
+          {visibleNotes.length} 篇
+        </span>
+      </div>
 
-        <div className="zhiwu-pill-float rounded-full flex items-center p-1 gap-0.5">
-          <button
-            type="button"
-            onClick={toggleSearch}
-            className={`w-9 h-9 flex items-center justify-center rounded-full transition ${
-              searchOpen
-                ? 'bg-paper-sub text-paper-ink'
-                : 'text-paper-ink hover:bg-paper-sub'
-            }`}
-            title="搜索笔记"
-            aria-label="搜索笔记"
-          >
-            <Search className="w-[17px] h-[17px]" strokeWidth={1.9} />
-          </button>
-
-          {onCloseMobile && (
+      {/* Permanent Instant Search Input */}
+      <div className="px-4 pb-3">
+        <div className="relative flex items-center" data-spirit-perch="bar">
+          <Search className="w-3.5 h-3.5 absolute left-3.5 text-paper-muted pointer-events-none" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="搜索笔记..."
+            className="w-full pl-9 pr-10 py-2 text-[13.5px] rounded-full bg-paper-sub text-paper-ink placeholder:text-paper-muted focus:outline-none focus:bg-paper-surface focus:ring-1 focus:ring-paper-borderStrong transition"
+          />
+          {query ? (
             <button
               type="button"
-              onClick={onCloseMobile}
-              className="md:hidden w-9 h-9 flex items-center justify-center rounded-full text-paper-ink hover:bg-paper-sub active:scale-95 transition"
-              aria-label="关闭目录"
+              onClick={() => setQuery('')}
+              className="absolute right-3 text-paper-muted hover:text-paper-ink"
+              aria-label="清空搜索"
             >
-              <X className="w-[18px] h-[18px]" strokeWidth={1.9} />
+              <X className="w-3.5 h-3.5" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenCommandPalette}
+              className="hidden md:inline-flex absolute right-2.5 px-1.5 py-0.5 rounded-full bg-paper-surface text-[10px] text-paper-muted hover:text-paper-ink"
+              title="全局快搜"
+            >
+              ⌘K
             </button>
           )}
         </div>
       </div>
-
-      {/* Collapsible Rounded Search Bar */}
-      {searchOpen && (
-        <div className="px-4 pb-3">
-          <div className="relative flex items-center" data-spirit-perch="bar">
-            <Search className="w-3.5 h-3.5 absolute left-3.5 text-paper-muted pointer-events-none" />
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索标题或正文..."
-              className="w-full pl-9 pr-10 py-2 text-[13px] rounded-full bg-paper-sub text-paper-ink placeholder:text-paper-muted focus:outline-none focus:bg-paper-surface focus:ring-1 focus:ring-paper-borderStrong transition"
-            />
-            {query ? (
-              <button
-                type="button"
-                onClick={() => setQuery('')}
-                className="absolute right-3 text-paper-muted hover:text-paper-ink"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onOpenCommandPalette}
-                className="hidden md:inline-flex absolute right-2.5 px-1.5 py-0.5 rounded-full bg-paper-surface text-[10px] text-paper-muted hover:text-paper-ink"
-                title="全局快搜"
-              >
-                ⌘K
-              </button>
-            )}
-          </div>
-        </div>
-      )}
 
       {/* Airy Pill Tabs: 目录 / 收藏 */}
       <div className="px-4 pb-3">
@@ -805,7 +511,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             type="button"
             onClick={() => {
               setTab('all');
-              setOpenSwipePath(null);
+              setOpenSwipeId(null);
             }}
             className={`py-1.5 rounded-full text-[12.5px] transition-all ${
               tab === 'all'
@@ -813,13 +519,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 : 'text-paper-muted hover:text-paper-ink font-medium'
             }`}
           >
-            目录 ({visibleNotes.length})
+            目录
           </button>
           <button
             type="button"
             onClick={() => {
               setTab('pinned');
-              setOpenSwipePath(null);
+              setOpenSwipeId(null);
             }}
             className={`py-1.5 rounded-full text-[12.5px] transition-all flex items-center justify-center gap-1 ${
               tab === 'pinned'
@@ -837,29 +543,45 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div
         className="flex-1 overflow-y-auto px-3 pb-3 space-y-1"
         onScroll={() => {
-          if (openSwipePath) setOpenSwipePath(null);
+          if (openSwipeId) setOpenSwipeId(null);
         }}
       >
         {searchResults ? (
           searchResults.length === 0 ? (
             <div className="text-center text-xs text-paper-muted py-12">没有找到匹配的笔记</div>
           ) : (
-            searchResults.map((note) => (
-              <SwipeableNoteRow
-                key={note.path}
-                note={note}
-                title={getNoteDisplayTitle(note.path, note.content)}
-                preview={getNotePreview(note.content)}
-                isActive={activePath === note.path}
-                isPinned={pinnedPaths.has(note.path)}
-                isSwipeOpen={openSwipePath === note.path}
-                statusDot={renderStatusDot(note)}
-                onSwipeOpen={setOpenSwipePath}
-                onSelect={() => onSelectNote(note.path)}
-                onRequestMove={() => setMovingNote(note)}
-                onDelete={() => onDeleteNote(note.path)}
-              />
-            ))
+            searchResults.map((note) => {
+              const id = `search:${note.path}`;
+              return (
+                <SwipeRow
+                  key={note.path}
+                  id={id}
+                  isOpen={openSwipeId === id}
+                  onOpenChange={setOpenSwipeId}
+                  actions={makeNoteActions(note)}
+                  desktopActions={renderNoteDesktopActions(note)}
+                  roundedClass="rounded-[18px]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelectNote(note.path)}
+                    className={`w-full text-left px-4 py-2.5 rounded-[18px] transition-colors ${
+                      activePath === note.path ? 'bg-paper-sub font-semibold' : 'hover:bg-paper-sub'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[14px] font-medium truncate">
+                        {getNoteDisplayTitle(note.path, note.content)}
+                      </span>
+                      {renderStatusDot(note)}
+                    </div>
+                    <div className="text-xs text-paper-muted truncate mt-0.5">
+                      {getNotePreview(note.content)}
+                    </div>
+                  </button>
+                </SwipeRow>
+              );
+            })
           )
         ) : tab === 'pinned' ? (
           pinnedNotes.length === 0 ? (
@@ -867,22 +589,38 @@ export const Sidebar: React.FC<SidebarProps> = ({
               还没有收藏笔记
             </div>
           ) : (
-            pinnedNotes.map((note) => (
-              <SwipeableNoteRow
-                key={note.path}
-                note={note}
-                title={getNoteDisplayTitle(note.path, note.content)}
-                preview={getNotePreview(note.content)}
-                isActive={activePath === note.path}
-                isPinned
-                isSwipeOpen={openSwipePath === note.path}
-                statusDot={renderStatusDot(note)}
-                onSwipeOpen={setOpenSwipePath}
-                onSelect={() => onSelectNote(note.path)}
-                onRequestMove={() => setMovingNote(note)}
-                onDelete={() => onDeleteNote(note.path)}
-              />
-            ))
+            pinnedNotes.map((note) => {
+              const id = `pin:${note.path}`;
+              return (
+                <SwipeRow
+                  key={note.path}
+                  id={id}
+                  isOpen={openSwipeId === id}
+                  onOpenChange={setOpenSwipeId}
+                  actions={makeNoteActions(note)}
+                  desktopActions={renderNoteDesktopActions(note)}
+                  roundedClass="rounded-[18px]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelectNote(note.path)}
+                    className={`w-full text-left px-4 py-2.5 rounded-[18px] transition-colors ${
+                      activePath === note.path ? 'bg-paper-sub font-semibold' : 'hover:bg-paper-sub'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[14px] truncate">
+                        {getNoteDisplayTitle(note.path, note.content)}
+                      </span>
+                      {renderStatusDot(note)}
+                    </div>
+                    <div className="text-xs text-paper-muted truncate mt-0.5">
+                      {getNotePreview(note.content)}
+                    </div>
+                  </button>
+                </SwipeRow>
+              );
+            })
           )
         ) : (
           <>
@@ -910,7 +648,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 type="button"
                 onClick={() => setAddingFolder(true)}
-                className="w-full flex items-center gap-2.5 px-3.5 min-h-[42px] md:min-h-[38px] rounded-full text-[14px] md:text-[13.5px] text-paper-ink hover:bg-paper-sub active:bg-paper-sub transition-colors"
+                className="w-full flex items-center gap-2.5 px-3.5 min-h-[42px] md:min-h-[38px] rounded-[16px] text-[14px] md:text-[13.5px] text-paper-ink hover:bg-paper-sub active:bg-paper-sub transition-colors"
               >
                 <Plus className="w-[18px] h-[18px] text-paper-ink" strokeWidth={1.8} />
                 <span>新建目录</span>
@@ -925,10 +663,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Airy Footer Sync Row + Bottom-Right Settings Gear */}
-      <div
-        data-spirit-perch="dock"
-        className="px-3.5 py-3 space-y-2 bg-paper-sidebar"
-      >
+      <div data-spirit-perch="dock" className="px-3.5 py-3 space-y-2 bg-paper-sidebar">
         {conflictCount > 0 && (
           <div className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400 px-2">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
@@ -972,7 +707,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={onOpenSettings}
-            className="w-10 h-10 flex items-center justify-center rounded-full text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:scale-95 transition shrink-0"
+            className="w-10 h-10 flex items-center justify-center rounded-full text-paper-ink hover:bg-paper-sub active:scale-95 transition shrink-0"
             title="设置"
             aria-label="设置"
           >
@@ -981,21 +716,41 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
 
-      {/* Move-to-Folder Native Bottom Sheet */}
+      {/* Pure Move-to-Folder Native BottomSheet (Existing Folders Only — Zero Clutter) */}
       {movingNote && (
-        <MoveNoteSheet
-          noteTitle={getNoteDisplayTitle(movingNote.path, movingNote.content)}
-          currentFolder={
-            movingNote.path.includes('/')
-              ? movingNote.path.split('/').slice(0, -1).join('/')
-              : 'one'
-          }
-          folders={allFolders}
-          onSelectFolder={(folder) => {
-            onMoveNote(movingNote.path, folder);
-          }}
+        <BottomSheet
+          title="移动到目录"
+          subtitle={getNoteDisplayTitle(movingNote.path, movingNote.content)}
+          desktopMaxWidth="md:max-w-[360px]"
           onClose={() => setMovingNote(null)}
-        />
+        >
+          <div className="rounded-[20px] bg-paper-surface border border-paper-border overflow-hidden divide-y divide-paper-border">
+            {allFolders.map((folder) => {
+              const currentFolder = movingNote.path.includes('/')
+                ? movingNote.path.split('/').slice(0, -1).join('/')
+                : 'one';
+              const isCurrent = folder === currentFolder;
+              return (
+                <button
+                  key={folder}
+                  type="button"
+                  onClick={() => {
+                    const target = movingNote.path;
+                    setMovingNote(null);
+                    onMoveNote(target, folder);
+                  }}
+                  className="w-full flex items-center justify-between gap-3 px-4 min-h-[48px] text-[14.5px] text-paper-ink hover:bg-paper-sub/60 active:bg-paper-sub transition"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Folder className="w-[18px] h-[18px] text-paper-muted shrink-0" />
+                    <span className="truncate font-medium">{folder}</span>
+                  </div>
+                  {isCurrent && <Check className="w-4 h-4 text-paper-accent shrink-0" />}
+                </button>
+              );
+            })}
+          </div>
+        </BottomSheet>
       )}
     </aside>
   );

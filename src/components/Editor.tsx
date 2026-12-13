@@ -57,7 +57,6 @@ interface EditorProps {
   onDeleteNote: (path: string) => void;
   onResolveConflict: (path: string, strategy: 'keep-local' | 'use-remote' | 'save-both') => void;
   onOpenDrawer: () => void;
-  onOpenSettings: () => void;
   onSync: () => void;
   onToast: (msg: string) => void;
 }
@@ -111,7 +110,6 @@ export const Editor: React.FC<EditorProps> = ({
   onDeleteNote,
   onResolveConflict,
   onOpenDrawer,
-  onOpenSettings,
   onSync,
   onToast,
 }) => {
@@ -574,26 +572,15 @@ export const Editor: React.FC<EditorProps> = ({
                 完成
               </button>
             ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={onCreateNote}
-                  className="w-9 h-9 flex items-center justify-center rounded-full text-paper-ink active:bg-paper-sub transition"
-                  title={`在「${currentFolderLabel}」下新建笔记`}
-                  aria-label="新建笔记"
-                >
-                  <Plus className="w-[19px] h-[19px]" strokeWidth={1.9} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onChangeMode('write')}
-                  className="w-9 h-9 flex items-center justify-center rounded-full text-paper-ink active:bg-paper-sub transition"
-                  title="编辑笔记"
-                  aria-label="编辑笔记"
-                >
-                  <Edit3 className="w-[18px] h-[18px]" strokeWidth={1.9} />
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={onCreateNote}
+                className="w-9 h-9 flex items-center justify-center rounded-full text-paper-ink active:bg-paper-sub transition"
+                title={`在「${currentFolderLabel}」下新建笔记`}
+                aria-label="新建笔记"
+              >
+                <Plus className="w-[19px] h-[19px]" strokeWidth={1.9} />
+              </button>
             )}
 
             <button
@@ -812,7 +799,7 @@ export const Editor: React.FC<EditorProps> = ({
             }`}
           >
             <div
-              className={`flex-1 flex flex-col w-full ${widthClass} mx-auto px-5 md:px-12 pt-[calc(env(safe-area-inset-top,0px)+66px)] md:pt-8`}
+              className={`flex-1 flex flex-col w-full ${widthClass} mx-auto px-5 md:px-12 pt-[calc(env(safe-area-inset-top,0px)+60px)] md:pt-7`}
             >
               {/* Title Input with clean placeholder & proportional caret */}
               <input
@@ -827,7 +814,7 @@ export const Editor: React.FC<EditorProps> = ({
                   }
                 }}
                 placeholder="请输入标题"
-                className={`w-full bg-transparent text-paper-ink placeholder:text-paper-muted font-bold text-[22px] md:text-[26px] leading-[1.35] pb-3 mb-3 border-b border-paper-border focus:outline-none ${fontClass}`}
+                className={`w-full bg-transparent text-paper-ink placeholder:text-paper-muted font-bold text-[19px] md:text-[22px] leading-[1.35] pb-2 mb-2.5 border-b border-paper-border focus:outline-none ${fontClass}`}
               />
 
               {/* Body Textarea with crisp leading-[1.65] (no oversized iOS caret!) */}
@@ -1043,7 +1030,6 @@ export const Editor: React.FC<EditorProps> = ({
           onSync={onSync}
           onCopyMarkdown={handleCopyMarkdown}
           onDownloadMarkdown={handleDownloadMarkdown}
-          onOpenSettings={onOpenSettings}
           onDelete={() => onDeleteNote(note.path)}
           onClose={() => setActionSheetOpen(false)}
         />

@@ -543,6 +543,77 @@ export default function App() {
     showToast(`已移动到「${cleanedFolder}」`);
   };
 
+  const handleDeleteFolder = async (folderPath: string) => {
+    const cleaned = folderPath.trim().replace(/^\/+|\/+$/g, '');
+    if (!cleaned || cleaned === DEFAULT_FOLDER) return;
+
+    const affected = notes.filter(
+      (n) =>
+        n.status !== 'deleted' &&
+        (n.path.startsWith(`${cleaned}/`) || getFolderOfPath(n.path) === cleaned)
+    );
+
+    const occupied = new Set(
+      notes
+        .filter((n) => n.status !== 'deleted' && !affected.includes(n))
+        .map((n) => n.path)
+    );
+    const nextPinned = new Set(pinnedPaths);
+    let nextActivePath = activePath;
+
+    for (const note of affected) {
+      const baseName = note.path.split('/').pop() || note.path;
+      let target = `${DEFAULT_FOLDER}/${baseName}`;
+      let idx = 1;
+      while (occupied.has(target)) {
+        target = `${DEFAULT_FOLDER}/${baseName.replace(/(\.[^.]+)$/, `-${idx++}$1`)}`;
+      }
+      occupied.add(target);
+
+      await saveNote({
+        path: target,
+        content: note.content,
+        updatedAt: Date.now(),
+        status: 'local-only',
+      });
+      if (note.sha) {
+        await saveNote({
+          ...note,
+          status: 'deleted',
+          updatedAt: Date.now(),
+        });
+      } else {
+        await removeNoteRecord(note.path);
+      }
+
+      if (nextPinned.has(note.path)) {
+        nextPinned.delete(note.path);
+        nextPinned.add(target);
+      }
+      if (nextActivePath === note.path) {
+        nextActivePath = target;
+      }
+    }
+
+    setCustomFolders((prev) =>
+      prev.filter((f) => f !== cleaned && !f.startsWith(`${cleaned}/`))
+    );
+    if (activeFolder && (activeFolder === cleaned || activeFolder.startsWith(`${cleaned}/`))) {
+      setActiveFolder(DEFAULT_FOLDER);
+    }
+
+    if (affected.length > 0) {
+      setPinnedPaths(nextPinned);
+      localStorage.setItem(PINNED_KEY, JSON.stringify([...nextPinned]));
+      await reloadFromDB(nextActivePath);
+      if (nextActivePath) localStorage.setItem(LAST_OPEN_KEY, nextActivePath);
+      scheduleAutoSync();
+      showToast(`已删除目录「${cleaned}」，${affected.length} 篇笔记已移至「${DEFAULT_FOLDER}」`);
+    } else {
+      showToast(`已删除目录「${cleaned}」`);
+    }
+  };
+
   const handleChangeContent = async (path: string, content: string) => {
     const existing = notes.find((n) => n.path === path);
     if (!existing) return;
@@ -732,6 +803,7 @@ export default function App() {
             onSelectFolder={setActiveFolder}
             onCreateNote={handleCreateNote}
             onCreateFolder={handleCreateFolder}
+            onDeleteFolder={handleDeleteFolder}
             onDeleteNote={handleDeleteNote}
             onMoveNote={handleMoveNote}
             onOpenCommandPalette={() => setPaletteOpen(true)}
@@ -746,28 +818,20 @@ export default function App() {
           ==================================================================== */}
       {mobileDrawerOpen && (
         <div
-          className={`fixed inset-0 z-40 md:hidden overflow-hidden ${settingsOpen ? "bg-black" : "bg-transparent"}`}
+          className="fixed inset-0 z-40 md:hidden overflow-hidden bg-transparent"
           onTouchStart={handleDrawerTouchStart}
           onTouchMove={handleDrawerTouchMove}
           onTouchEnd={handleDrawerTouchEnd}
         >
           <div
-            className={`w-full h-full bg-paper-sidebar origin-top will-change-transform ${
-              drawerDragX === 0 && !drawerDragging && !settingsOpen ? 'zhiwu-layer-drawer-enter' : ''
-            } ${
-              settingsOpen
-                ? 'rounded-t-[20px] overflow-hidden opacity-85'
-                : 'rounded-none opacity-100'
+            className={`w-full h-full bg-paper-sidebar will-change-transform ${
+              drawerDragX === 0 && !drawerDragging ? 'zhiwu-layer-drawer-enter' : ''
             }`}
             style={{
-              transform: drawerDragX !== 0
-                ? `translateX(${drawerDragX}px)`
-                : settingsOpen
-                  ? 'translateY(max(env(safe-area-inset-top, 0px), 14px)) scale(0.94)'
-                  : 'translateY(0px) scale(1)',
+              transform: drawerDragX !== 0 ? `translate3d(${drawerDragX}px, 0, 0)` : undefined,
               transition: drawerDragging
                 ? 'none'
-                : 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.24s ease, opacity 0.24s ease',
+                : 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)',
               boxShadow: drawerDragX < 0 ? '14px 0 36px rgba(0, 0, 0, 0.18)' : undefined,
             }}
           >
@@ -786,6 +850,7 @@ export default function App() {
               onSelectFolder={setActiveFolder}
               onCreateNote={handleCreateNote}
               onCreateFolder={handleCreateFolder}
+              onDeleteFolder={handleDeleteFolder}
               onDeleteNote={handleDeleteNote}
               onMoveNote={handleMoveNote}
               onOpenCommandPalette={() => {
@@ -794,10 +859,9 @@ export default function App() {
               }}
               onSync={() => runSync(undefined, false)}
               onOpenSettings={() => {
-                // Keep Layer 2 (Directory) open underneath Layer 3 (Settings Sheet)!
+                // Keep Layer 2 (Directory) completely still underneath Layer 3 (Settings BottomSheet)
                 setSettingsOpen(true);
               }}
-              onCloseMobile={() => setMobileDrawerOpen(false)}
             />
           </div>
         </div>
@@ -825,7 +889,6 @@ export default function App() {
         onDeleteNote={handleDeleteNote}
         onResolveConflict={handleResolveConflict}
         onOpenDrawer={() => setMobileDrawerOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
         onSync={() => runSync(undefined, false)}
         onToast={showToast}
       />
