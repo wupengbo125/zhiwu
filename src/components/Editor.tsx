@@ -463,7 +463,7 @@ export const Editor: React.FC<EditorProps> = ({
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
       >
-        <header className="md:hidden fixed top-0 left-0 right-0 z-40 zhiwu-mobile-header">
+        <header className="md:hidden fixed top-0 left-0 right-0 z-30 zhiwu-mobile-header">
           <div className="px-3 pb-2 flex items-center justify-between min-h-[44px]">
             <button
               type="button"
@@ -513,7 +513,7 @@ export const Editor: React.FC<EditorProps> = ({
           MOBILE TOP BAR (100% Solid Opaque — Zero Bottom Dock!)
           Left: ☰ + Title   |   Right: + (new in current dir) + 编辑/完成 + ···
           ==================================================================== */}
-      <header className="md:hidden fixed top-0 left-0 right-0 z-40 zhiwu-mobile-header">
+      <header className="md:hidden fixed top-0 left-0 right-0 z-30 zhiwu-mobile-header">
         <div className="px-3 pb-2 flex items-center justify-between gap-1.5 min-h-[44px]">
           <button
             type="button"

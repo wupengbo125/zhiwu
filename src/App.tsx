@@ -737,20 +737,22 @@ export default function App() {
           onTouchEnd={handleDrawerTouchEnd}
         >
           <div
-            className={`w-full h-full bg-paper-sidebar will-change-transform ${
+            className={`w-full h-full bg-paper-sidebar origin-top will-change-transform ${
               drawerDragX === 0 && !drawerDragging && !settingsOpen ? 'zhiwu-layer-drawer-enter' : ''
             } ${
               settingsOpen
-                ? 'scale-[0.955] rounded-t-[20px] overflow-hidden opacity-90'
-                : 'scale-100 rounded-none opacity-100'
+                ? 'rounded-t-[20px] overflow-hidden opacity-85'
+                : 'rounded-none opacity-100'
             }`}
             style={{
               transform: drawerDragX !== 0
                 ? `translateX(${drawerDragX}px)`
-                : undefined,
+                : settingsOpen
+                  ? 'translateY(max(env(safe-area-inset-top, 0px), 14px)) scale(0.94)'
+                  : 'translateY(0px) scale(1)',
               transition: drawerDragging
                 ? 'none'
-                : 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.24s ease, opacity 0.24s ease',
+                : 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.24s ease, opacity 0.24s ease',
               boxShadow: drawerDragX < 0 ? '14px 0 36px rgba(0, 0, 0, 0.18)' : undefined,
             }}
           >

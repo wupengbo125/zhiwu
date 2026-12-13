@@ -565,7 +565,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, ...props 
       <div
         data-spirit-modal="true"
         data-spirit-perch="card"
-        className="w-full md:max-w-[440px] h-[calc(100dvh-max(env(safe-area-inset-top,0px),20px)-14px)] md:h-auto md:max-h-[86dvh] flex flex-col rounded-t-[28px] md:rounded-[28px] zhiwu-sheet overflow-hidden"
+        className="w-full md:max-w-[440px] h-[calc(100dvh-max(env(safe-area-inset-top,0px),14px)-10px)] md:h-auto md:max-h-[86dvh] flex flex-col rounded-t-[28px] md:rounded-[28px] zhiwu-sheet overflow-hidden"
         style={{
           transform: entered ? `translateY(${dragY}px)` : 'translateY(100%)',
           transition: isDragging ? 'none' : 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)',
