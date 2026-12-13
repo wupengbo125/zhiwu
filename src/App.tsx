@@ -530,6 +530,19 @@ export default function App() {
     showToast(`已创建目录「${cleaned}」`);
   };
 
+  const handleMoveNote = async (oldPath: string, targetFolder: string) => {
+    const cleanedFolder = targetFolder.trim().replace(/^\/+|\/+$/g, '');
+    if (!cleanedFolder) return;
+    if (!customFolders.includes(cleanedFolder)) {
+      setCustomFolders((prev) => (prev.includes(cleanedFolder) ? prev : [...prev, cleanedFolder]));
+    }
+    const fileName = oldPath.split('/').pop() || oldPath;
+    const nextPath = `${cleanedFolder}/${fileName}`;
+    if (nextPath === oldPath) return;
+    await handleRenameNote(oldPath, nextPath);
+    showToast(`已移动到「${cleanedFolder}」`);
+  };
+
   const handleChangeContent = async (path: string, content: string) => {
     const existing = notes.find((n) => n.path === path);
     if (!existing) return;
@@ -719,6 +732,8 @@ export default function App() {
             onSelectFolder={setActiveFolder}
             onCreateNote={handleCreateNote}
             onCreateFolder={handleCreateFolder}
+            onDeleteNote={handleDeleteNote}
+            onMoveNote={handleMoveNote}
             onOpenCommandPalette={() => setPaletteOpen(true)}
             onSync={() => runSync(undefined, false)}
             onOpenSettings={() => setSettingsOpen(true)}
@@ -771,6 +786,8 @@ export default function App() {
               onSelectFolder={setActiveFolder}
               onCreateNote={handleCreateNote}
               onCreateFolder={handleCreateFolder}
+              onDeleteNote={handleDeleteNote}
+              onMoveNote={handleMoveNote}
               onOpenCommandPalette={() => {
                 setMobileDrawerOpen(false);
                 setPaletteOpen(true);

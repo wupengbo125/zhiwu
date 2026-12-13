@@ -568,29 +568,30 @@ export const Editor: React.FC<EditorProps> = ({
               <button
                 type="button"
                 onClick={() => onChangeMode('read')}
-                className="btn-primary h-8 px-3 text-xs font-semibold flex items-center gap-1"
+                className="h-9 px-2.5 rounded-full text-[15px] font-semibold text-paper-accent active:bg-paper-sub transition"
+                aria-label="完成编辑"
               >
-                <Check className="w-3.5 h-3.5" />
-                <span>完成</span>
+                完成
               </button>
             ) : (
               <>
                 <button
                   type="button"
                   onClick={onCreateNote}
-                  className="w-9 h-9 flex items-center justify-center rounded-xl text-paper-ink active:bg-paper-sub"
+                  className="w-9 h-9 flex items-center justify-center rounded-full text-paper-ink active:bg-paper-sub transition"
                   title={`在「${currentFolderLabel}」下新建笔记`}
                   aria-label="新建笔记"
                 >
-                  <Plus className="w-5 h-5" />
+                  <Plus className="w-[19px] h-[19px]" strokeWidth={1.9} />
                 </button>
                 <button
                   type="button"
                   onClick={() => onChangeMode('write')}
-                  className="h-8 px-2.5 rounded-lg bg-paper-sub text-paper-ink text-xs font-semibold flex items-center gap-1 active:opacity-80"
+                  className="w-9 h-9 flex items-center justify-center rounded-full text-paper-ink active:bg-paper-sub transition"
+                  title="编辑笔记"
+                  aria-label="编辑笔记"
                 >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  <span>编辑</span>
+                  <Edit3 className="w-[18px] h-[18px]" strokeWidth={1.9} />
                 </button>
               </>
             )}
