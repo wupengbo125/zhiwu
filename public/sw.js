@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zhiwu-shell-v1';
+const CACHE_NAME = 'zhiwu-shell-v2';
 const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {
@@ -22,12 +22,10 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  // Never intercept GitHub API calls — let them go straight to the network
   if (url.hostname === 'api.github.com' || url.origin !== self.location.origin) {
     return;
   }
 
-  // Navigation requests: network-first with offline cache fallback
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
@@ -41,7 +39,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static assets: cache-first with background refresh
   event.respondWith(
     caches.match(request).then((cached) => {
       const fetchPromise = fetch(request)

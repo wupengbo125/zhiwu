@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GitHubConfig, NoteRecord } from './types';
 import {
   clearAllNotes,
@@ -8,12 +8,26 @@ import {
   saveNote,
 } from './lib/db';
 import { syncWithGitHub } from './lib/sync';
+import { extractHeadings } from './lib/markdown';
+import {
+  DEFAULT_TYPOGRAPHY,
+  getSkinOption,
+  resolveThemeMode,
+  type SkinKey,
+  type ThemeMode,
+  type TypographyPrefs,
+} from './lib/themes';
 import { Sidebar } from './components/Sidebar';
 import { Editor, type EditorMode } from './components/Editor';
 import { SettingsModal } from './components/SettingsModal';
+import { CommandPalette } from './components/CommandPalette';
+import { TocPanel } from './components/TocPanel';
 
 const CONFIG_KEY = 'zhiwu_github_config_v1';
-const THEME_KEY = 'zhiwu_theme_v1';
+const MODE_KEY = 'zhiwu_theme_mode_v2';
+const SKIN_KEY = 'zhiwu_skin_v2';
+const TYPO_KEY = 'zhiwu_typo_v1';
+const PINNED_KEY = 'zhiwu_pinned_paths_v1';
 const LAST_OPEN_KEY = 'zhiwu_last_open_path_v1';
 
 const WELCOME_NOTE: NoteRecord = {
@@ -24,19 +38,25 @@ const WELCOME_NOTE: NoteRecord = {
 
 ## 为什么做纸坞
 - **告别块状割裂**：回归一整页的流畅读写，随便选中、整段复制，没有多余控件打扰。
-- **本地优先，秒开离线**：笔记自动缓存在设备本地，断网照常看和写，下次打开无需重新下载。
-- **增量同步**：只拉取云端有变动的文件，手机端极省流量。
+- **电脑 + 手机双端离线**：笔记存在设备本地，断网秒开照常写，只增量同步改动过的文件。
+- **两套免费皮肤 + 日夜模式**：点左下角齿轮，随时切换经典莫兰迪与氛围感皮肤。
 
-## 开始使用
-- [ ] 点击左下角「连接 GitHub 同步」，填好你的私人笔记仓库和 Token
-- [ ] 在手机 Safari 里点「分享 → 添加到主屏幕」，当原生 App 用
-- [ ] 双击任意正文，或点右上角「写作」开始记第一篇笔记
+## 顺手的小技巧
+- [ ] 点击左下角「连接 GitHub 同步」，填上 \`wupengbo125/zhiwu-notes\` 和 Token
+- [ ] 电脑端按 \`⌘K\` / \`Ctrl+K\` 秒搜任意笔记，按 \`⌘S\` / \`Ctrl+S\` 立即同步
+- [ ] 写作时直接粘贴截图，自动存进你的 GitHub 仓库 \`assets/\` 目录
+- [ ] 阅读模式下，上面这些待办方框可以直接点选打勾
 
-> 在阅读模式下，上面这些待办方框可以直接点选打勾。
+> 想要清爽写作？点左上角图标收起侧栏，立刻进入专注模式。
 `,
   updatedAt: Date.now(),
   status: 'local-only',
 };
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
 
 function loadConfig(): GitHubConfig | null {
   try {
@@ -50,10 +70,35 @@ function loadConfig(): GitHubConfig | null {
   }
 }
 
-function loadTheme(): 'light' | 'dark' {
-  const saved = localStorage.getItem(THEME_KEY);
-  if (saved === 'dark' || saved === 'light') return saved;
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+function loadThemeMode(): ThemeMode {
+  const saved = localStorage.getItem(MODE_KEY);
+  if (saved === 'system' || saved === 'light' || saved === 'dark') return saved;
+  return 'system';
+}
+
+function loadSkin(): SkinKey {
+  const saved = localStorage.getItem(SKIN_KEY);
+  return getSkinOption(saved || 'cinnabar').key;
+}
+
+function loadTypography(): TypographyPrefs {
+  try {
+    const raw = localStorage.getItem(TYPO_KEY);
+    if (!raw) return DEFAULT_TYPOGRAPHY;
+    return { ...DEFAULT_TYPOGRAPHY, ...JSON.parse(raw) };
+  } catch {
+    return DEFAULT_TYPOGRAPHY;
+  }
+}
+
+function loadPinned(): Set<string> {
+  try {
+    const raw = localStorage.getItem(PINNED_KEY);
+    if (!raw) return new Set();
+    return new Set(JSON.parse(raw) as string[]);
+  } catch {
+    return new Set();
+  }
 }
 
 export default function App() {
@@ -61,14 +106,23 @@ export default function App() {
   const [activePath, setActivePath] = useState<string | null>(null);
   const [mode, setMode] = useState<EditorMode>('read');
   const [config, setConfig] = useState<GitHubConfig | null>(() => loadConfig());
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => loadTheme());
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => loadThemeMode());
+  const [skin, setSkin] = useState<SkinKey>(() => loadSkin());
+  const [typography, setTypography] = useState<TypographyPrefs>(() => loadTypography());
+  const [pinnedPaths, setPinnedPaths] = useState<Set<string>>(() => loadPinned());
+
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncStatusText, setSyncStatusText] = useState('');
   const [lastSyncedAt, setLastSyncedAt] = useState<number | undefined>();
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
+
+  const [showDesktopSidebar, setShowDesktopSidebar] = useState(true);
+  const [showToc, setShowToc] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
   const syncingRef = useRef(false);
   const autoSyncTimerRef = useRef<number | null>(null);
@@ -80,15 +134,53 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
   }, []);
 
-  // Apply theme class to <html>
+  // Apply data-mode, data-skin, dark class, and dynamic theme-color meta tag
   useEffect(() => {
-    const root = document.documentElement;
-    if (theme === 'dark') root.classList.add('dark');
-    else root.classList.remove('dark');
-    localStorage.setItem(THEME_KEY, theme);
-  }, [theme]);
+    const apply = () => {
+      const resolved = resolveThemeMode(themeMode);
+      const root = document.documentElement;
+      root.setAttribute('data-mode', resolved);
+      root.setAttribute('data-skin', skin);
+      if (resolved === 'dark') root.classList.add('dark');
+      else root.classList.remove('dark');
 
-  // Track online/offline state
+      const skinOpt = getSkinOption(skin);
+      const color = resolved === 'dark' ? skinOpt.themeColorDark : skinOpt.themeColorLight;
+      let meta = document.querySelector('meta[name="theme-color"]:not([media])') as HTMLMetaElement | null;
+      if (!meta) {
+        meta = document.createElement('meta');
+        meta.name = 'theme-color';
+        document.head.appendChild(meta);
+      }
+      meta.content = color;
+    };
+
+    apply();
+    localStorage.setItem(MODE_KEY, themeMode);
+    localStorage.setItem(SKIN_KEY, skin);
+
+    if (themeMode === 'system' && window.matchMedia) {
+      const mq = window.matchMedia('(prefers-color-scheme: dark)');
+      mq.addEventListener('change', apply);
+      return () => mq.removeEventListener('change', apply);
+    }
+  }, [themeMode, skin]);
+
+  useEffect(() => {
+    localStorage.setItem(TYPO_KEY, JSON.stringify(typography));
+  }, [typography]);
+
+  // Capture desktop/Android PWA install event
+  useEffect(() => {
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
+
+  // Online / Offline listeners
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
     const onOffline = () => setIsOnline(false);
@@ -157,7 +249,7 @@ export default function App() {
     [config, reloadFromDB, showToast]
   );
 
-  // Initial instant boot from IndexedDB, followed by silent incremental sync
+  // Instant boot from IndexedDB + silent background sync
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -178,23 +270,22 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Auto-sync when returning online
   useEffect(() => {
     if (isOnline && config) {
       runSync(config, true);
     }
   }, [isOnline, config, runSync]);
 
-  // Keyboard shortcut: Cmd/Ctrl + S to sync immediately
+  // Global keyboard shortcuts: Cmd/Ctrl+K (Quick Search), Cmd/Ctrl+S (Sync)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        if (config) {
-          runSync(config, false);
-        } else {
-          showToast('已保存在本地');
-        }
+        setPaletteOpen((v) => !v);
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (config) runSync(config, false);
+        else showToast('已保存在本地');
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -212,10 +303,34 @@ export default function App() {
   const handleSelectNote = (path: string) => {
     setActivePath(path);
     localStorage.setItem(LAST_OPEN_KEY, path);
-    // Open existing notes in comfortable reading mode on mobile; keep current mode on desktop
     if (window.innerWidth < 768) {
       setMode('read');
     }
+  };
+
+  const createNoteAtPath = async (rawPath: string, titleHeading?: string) => {
+    const cleaned = rawPath.trim().replace(/^\/+|\/+$/g, '');
+    const withExt = /\.(md|markdown|txt)$/i.test(cleaned) ? cleaned : `${cleaned}.md`;
+    let candidate = withExt;
+    let n = 1;
+    while (notes.some((item) => item.path === candidate && item.status !== 'deleted')) {
+      candidate = withExt.replace(/(\.[^.]+)$/, `-${n++}$1`);
+    }
+    const heading =
+      titleHeading || candidate.split('/').pop()!.replace(/\.(md|markdown|txt)$/i, '');
+
+    const newNote: NoteRecord = {
+      path: candidate,
+      content: `# ${heading}\n\n`,
+      updatedAt: Date.now(),
+      status: 'local-only',
+    };
+    await saveNote(newNote);
+    await reloadFromDB(candidate);
+    localStorage.setItem(LAST_OPEN_KEY, candidate);
+    setMode('write');
+    setMobileMenuOpen(false);
+    scheduleAutoSync();
   };
 
   const handleCreateNote = async (folderPrefix?: string) => {
@@ -226,24 +341,12 @@ export default function App() {
       now.getMinutes()
     ).padStart(2, '0')}`;
     const prefix = folderPrefix ? `${folderPrefix}/` : '';
-    let candidate = `${prefix}${baseName}.md`;
-    let n = 1;
-    while (notes.some((item) => item.path === candidate && item.status !== 'deleted')) {
-      candidate = `${prefix}${baseName}-${n++}.md`;
-    }
+    await createNoteAtPath(`${prefix}${baseName}.md`, baseName);
+  };
 
-    const newNote: NoteRecord = {
-      path: candidate,
-      content: `# ${baseName}\n\n`,
-      updatedAt: Date.now(),
-      status: 'local-only',
-    };
-    await saveNote(newNote);
-    await reloadFromDB(candidate);
-    localStorage.setItem(LAST_OPEN_KEY, candidate);
-    setMode('write');
-    setMobileMenuOpen(false);
-    scheduleAutoSync();
+  const handleCreateFolder = async (folderName: string) => {
+    await createNoteAtPath(`${folderName}/未命名笔记.md`, '未命名笔记');
+    showToast(`已创建文件夹「${folderName}」`);
   };
 
   const handleChangeContent = async (path: string, content: string) => {
@@ -273,7 +376,6 @@ export default function App() {
     const existing = notes.find((n) => n.path === oldPath);
     if (!existing) return;
 
-    // Mark old remote file for deletion, or remove directly if local-only
     if (existing.sha) {
       await saveNote({
         ...existing,
@@ -291,6 +393,15 @@ export default function App() {
       status: 'local-only',
     };
     await saveNote(moved);
+
+    if (pinnedPaths.has(oldPath)) {
+      const next = new Set(pinnedPaths);
+      next.delete(oldPath);
+      next.add(newPath);
+      setPinnedPaths(next);
+      localStorage.setItem(PINNED_KEY, JSON.stringify([...next]));
+    }
+
     await reloadFromDB(newPath);
     localStorage.setItem(LAST_OPEN_KEY, newPath);
     scheduleAutoSync();
@@ -308,9 +419,28 @@ export default function App() {
     } else {
       await removeNoteRecord(path);
     }
+    if (pinnedPaths.has(path)) {
+      const next = new Set(pinnedPaths);
+      next.delete(path);
+      setPinnedPaths(next);
+      localStorage.setItem(PINNED_KEY, JSON.stringify([...next]));
+    }
     await reloadFromDB(null);
     showToast('已删除笔记');
     scheduleAutoSync();
+  };
+
+  const handleTogglePin = (path: string) => {
+    const next = new Set(pinnedPaths);
+    if (next.has(path)) {
+      next.delete(path);
+      showToast('已取消收藏');
+    } else {
+      next.add(path);
+      showToast('已收藏置顶');
+    }
+    setPinnedPaths(next);
+    localStorage.setItem(PINNED_KEY, JSON.stringify([...next]));
   };
 
   const handleResolveConflict = async (
@@ -340,7 +470,6 @@ export default function App() {
         updatedAt: Date.now(),
       });
     } else {
-      // Save remote as the main path, and preserve local edits as a copy
       const copyPath = path.replace(/(\.[^.]+)$/, ' (本地副本)$1');
       await saveNote({
         path: copyPath,
@@ -366,9 +495,11 @@ export default function App() {
   const handleSaveConfig = async (nextConfig: GitHubConfig) => {
     localStorage.setItem(CONFIG_KEY, JSON.stringify(nextConfig));
     setConfig(nextConfig);
-    // Remove default welcome note if user never edited it and is connecting their real repo
     const welcome = notes.find(
-      (n) => n.path === WELCOME_NOTE.path && n.status === 'local-only' && n.content === WELCOME_NOTE.content
+      (n) =>
+        n.path === WELCOME_NOTE.path &&
+        n.status === 'local-only' &&
+        n.content === WELCOME_NOTE.content
     );
     if (welcome) {
       await removeNoteRecord(welcome.path);
@@ -393,26 +524,58 @@ export default function App() {
     }
   };
 
-  const activeNote = notes.find((n) => n.path === activePath && n.status !== 'deleted') ?? null;
+  const handleInstallPwa = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    const res = await installPrompt.userChoice;
+    if (res.outcome === 'accepted') {
+      showToast('纸坞已安装到你的设备');
+      setInstallPrompt(null);
+    }
+  };
+
+  const activeNote =
+    notes.find((n) => n.path === activePath && n.status !== 'deleted') ?? null;
+
+  const headings = useMemo(
+    () => (activeNote ? extractHeadings(activeNote.content) : []),
+    [activeNote?.content]
+  );
+
+  const handleJumpHeading = (id: string) => {
+    if (mode === 'write') {
+      setMode('read');
+      requestAnimationFrame(() => {
+        document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    } else {
+      document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
 
   return (
-    <div className="flex h-full w-full overflow-hidden bg-paper-bg text-paper-ink">
-      {/* Desktop Sidebar */}
-      <div className="hidden md:block w-68 lg:w-72 shrink-0 h-full">
-        <Sidebar
-          notes={notes}
-          activePath={activePath}
-          config={config}
-          isSyncing={isSyncing}
-          syncStatusText={syncStatusText}
-          lastSyncedAt={lastSyncedAt}
-          isOnline={isOnline}
-          onSelectNote={handleSelectNote}
-          onCreateNote={handleCreateNote}
-          onSync={() => runSync(undefined, false)}
-          onOpenSettings={() => setSettingsOpen(true)}
-        />
-      </div>
+    <div className="flex h-full w-full overflow-hidden zhiwu-backdrop text-paper-ink">
+      {/* Desktop Sidebar (collapsible for Focus Mode) */}
+      {showDesktopSidebar && (
+        <div className="hidden md:block w-64 lg:w-72 shrink-0 h-full">
+          <Sidebar
+            notes={notes}
+            activePath={activePath}
+            pinnedPaths={pinnedPaths}
+            config={config}
+            isSyncing={isSyncing}
+            syncStatusText={syncStatusText}
+            lastSyncedAt={lastSyncedAt}
+            isOnline={isOnline}
+            onSelectNote={handleSelectNote}
+            onCreateNote={handleCreateNote}
+            onCreateFolder={handleCreateFolder}
+            onOpenCommandPalette={() => setPaletteOpen(true)}
+            onSync={() => runSync(undefined, false)}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
+        </div>
+      )}
 
       {/* Mobile Drawer Sidebar */}
       {mobileMenuOpen && (
@@ -420,7 +583,7 @@ export default function App() {
           className="fixed inset-0 z-40 md:hidden flex"
           onClick={() => setMobileMenuOpen(false)}
         >
-          <div className="fixed inset-0 bg-black/40 backdrop-blur-[1px]" />
+          <div className="fixed inset-0 bg-black/45 backdrop-blur-[1px]" />
           <div
             className="relative z-10 w-[82vw] max-w-[310px] h-full shadow-2xl"
             onClick={(e) => e.stopPropagation()}
@@ -428,6 +591,7 @@ export default function App() {
             <Sidebar
               notes={notes}
               activePath={activePath}
+              pinnedPaths={pinnedPaths}
               config={config}
               isSyncing={isSyncing}
               syncStatusText={syncStatusText}
@@ -435,6 +599,11 @@ export default function App() {
               isOnline={isOnline}
               onSelectNote={handleSelectNote}
               onCreateNote={handleCreateNote}
+              onCreateFolder={handleCreateFolder}
+              onOpenCommandPalette={() => {
+                setMobileMenuOpen(false);
+                setPaletteOpen(true);
+              }}
               onSync={() => runSync(undefined, false)}
               onOpenSettings={() => {
                 setMobileMenuOpen(false);
@@ -450,7 +619,15 @@ export default function App() {
       <Editor
         note={activeNote}
         mode={mode}
+        isPinned={!!(activeNote && pinnedPaths.has(activeNote.path))}
         isSyncing={isSyncing}
+        showDesktopSidebar={showDesktopSidebar}
+        showToc={showToc}
+        typography={typography}
+        githubConfig={config}
+        onToggleDesktopSidebar={() => setShowDesktopSidebar((v) => !v)}
+        onToggleToc={() => setShowToc((v) => !v)}
+        onTogglePin={handleTogglePin}
         onChangeMode={setMode}
         onChangeContent={handleChangeContent}
         onRenameNote={handleRenameNote}
@@ -458,15 +635,43 @@ export default function App() {
         onResolveConflict={handleResolveConflict}
         onOpenMobileMenu={() => setMobileMenuOpen(true)}
         onSync={() => runSync(undefined, false)}
-        hasGitHubConfig={!!config}
+        onToast={showToast}
       />
 
-      {/* Settings Modal */}
+      {/* Desktop Right-side TOC Outline */}
+      {showToc && activeNote && (
+        <div className="hidden md:flex h-full">
+          <TocPanel
+            headings={headings}
+            onJump={handleJumpHeading}
+            onClose={() => setShowToc(false)}
+          />
+        </div>
+      )}
+
+      {/* Quick Search Palette (Cmd/Ctrl + K) */}
+      {paletteOpen && (
+        <CommandPalette
+          notes={notes}
+          pinnedPaths={pinnedPaths}
+          onSelectNote={handleSelectNote}
+          onCreateNoteWithName={(name) => createNoteAtPath(name, name)}
+          onClose={() => setPaletteOpen(false)}
+        />
+      )}
+
+      {/* Settings & Skins Modal */}
       {settingsOpen && (
         <SettingsModal
           config={config}
-          theme={theme}
-          onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+          themeMode={themeMode}
+          skin={skin}
+          typography={typography}
+          canInstallPwa={!!installPrompt}
+          onChangeThemeMode={setThemeMode}
+          onChangeSkin={setSkin}
+          onChangeTypography={setTypography}
+          onInstallPwa={handleInstallPwa}
           onSaveConfig={handleSaveConfig}
           onDisconnect={handleDisconnect}
           onClearCache={handleClearCache}
@@ -474,7 +679,7 @@ export default function App() {
         />
       )}
 
-      {/* Subtle Toast */}
+      {/* Toast */}
       {toast && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-paper-ink text-paper-bg text-xs font-medium shadow-lg pointer-events-none">
           {toast}

@@ -47,3 +47,9 @@ export interface FolderTreeNode {
   children?: FolderTreeNode[];
   note?: NoteRecord;
 }
+
+export interface HeadingItem {
+  id: string;
+  text: string;
+  level: number;
+}

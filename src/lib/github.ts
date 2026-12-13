@@ -57,7 +57,11 @@ function encodeRepoPath(path: string): string {
 }
 
 function parseRepo(repo: string): { owner: string; name: string } {
-  const trimmed = repo.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/^\/+|\/+$/g, '');
+  const trimmed = repo
+    .trim()
+    .replace(/^https?:\/\/github\.com\//, '')
+    .replace(/\.git$/, '')
+    .replace(/^\/+|\/+$/g, '');
   const parts = trimmed.split('/');
   if (parts.length !== 2 || !parts[0] || !parts[1]) {
     throw new GitHubError(400, '仓库格式应为 用户名/仓库名，例如 wupengbo125/zhiwu-notes');
@@ -94,7 +98,9 @@ async function ghFetch<T>(config: GitHubConfig, url: string, init: RequestInit =
   return (await res.json()) as T;
 }
 
-export async function testGitHubConnection(config: GitHubConfig): Promise<{ fullName: string; defaultBranch: string; isPrivate: boolean }> {
+export async function testGitHubConnection(
+  config: GitHubConfig
+): Promise<{ fullName: string; defaultBranch: string; isPrivate: boolean }> {
   const { owner, name } = parseRepo(config.repo);
   const data = await ghFetch<{ full_name: string; default_branch: string; private: boolean }>(
     config,
@@ -116,7 +122,6 @@ export async function fetchRepoTree(config: GitHubConfig): Promise<GitHubTreeRes
       `${API_BASE}/repos/${owner}/${name}/git/trees/${branch}?recursive=1`
     );
   } catch (err) {
-    // Empty repo returns 404 or 409
     if (err instanceof GitHubError && (err.status === 404 || err.status === 409)) {
       return { sha: '', tree: [], truncated: false };
     }
@@ -174,6 +179,66 @@ export async function putFileToGitHub(
     }
   );
   return { sha: data.content.sha };
+}
+
+export async function uploadBinaryToGitHub(
+  config: GitHubConfig,
+  path: string,
+  base64Content: string
+): Promise<{ path: string }> {
+  const { owner, name } = parseRepo(config.repo);
+  const branch = config.branch.trim() || 'main';
+  await ghFetch(
+    config,
+    `${API_BASE}/repos/${owner}/${name}/contents/${encodeRepoPath(path)}`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: `Upload asset ${path}`,
+        content: base64Content,
+        branch,
+      }),
+    }
+  );
+  return { path };
+}
+
+const assetUrlCache = new Map<string, string>();
+
+export async function fetchRepoImageDataUrl(
+  config: GitHubConfig,
+  assetPath: string
+): Promise<string | null> {
+  const clean = assetPath.replace(/^\.?\//, '');
+  const cacheKey = `${config.repo}:${clean}`;
+  if (assetUrlCache.has(cacheKey)) return assetUrlCache.get(cacheKey)!;
+
+  try {
+    const { owner, name } = parseRepo(config.repo);
+    const branch = encodeURIComponent(config.branch.trim() || 'main');
+    const data = await ghFetch<{ content?: string; encoding?: string }>(
+      config,
+      `${API_BASE}/repos/${owner}/${name}/contents/${encodeRepoPath(clean)}?ref=${branch}`
+    );
+    if (!data.content) return null;
+    const ext = clean.split('.').pop()?.toLowerCase() || 'png';
+    const mime =
+      ext === 'jpg' || ext === 'jpeg'
+        ? 'image/jpeg'
+        : ext === 'webp'
+          ? 'image/webp'
+          : ext === 'gif'
+            ? 'image/gif'
+            : ext === 'svg'
+              ? 'image/svg+xml'
+              : 'image/png';
+    const url = `data:${mime};base64,${data.content.replace(/\s/g, '')}`;
+    assetUrlCache.set(cacheKey, url);
+    return url;
+  } catch {
+    return null;
+  }
 }
 
 export async function deleteFileFromGitHub(
