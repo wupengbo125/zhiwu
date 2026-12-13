@@ -18,11 +18,10 @@ interface SpringPopoverProps {
 }
 
 /**
- * 仿 iOS 26 Liquid Glass 果冻质感悬浮气泡菜单（Portal 到 document.body）：
- * - 半透明磨砂毛玻璃材质（.zhiwu-liquid-glass）+ 柔和内高光 + 极细清脆边缘
- * - 从触发按钮中心点向四周径向扩散（origin 精确锚定按钮中心）
- * - scaleX / scaleY 解耦物理弹簧（横纵错相起伏），产生类似冻肉/果冻的弹性微颤，而非机械放大再缩小
- * - 点击外部时顺滑缩回触发点，自动判断上下空间防溢出
+ * 仿 iOS 26 Liquid Glass 悬浮气泡菜单（Portal 到 document.body）：
+ * - 半透明磨砂毛玻璃材质（.zhiwu-liquid-glass）+ 极细清脆边缘
+ * - 从点击触发点直接展开，克制的单次微过冲（约 3%）后立即回落定住，收起时干脆缩回原点
+ * - 自动判断上下空间，靠近底部时自动向上翻转展开
  */
 export const SpringPopover: React.FC<SpringPopoverProps> = ({
   open,
@@ -82,7 +81,7 @@ export const SpringPopover: React.FC<SpringPopoverProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.16 }}
+          transition={{ duration: 0.14 }}
           className="fixed inset-0 z-[70] bg-transparent"
           onClick={onClose}
           onTouchStart={(e) => {
@@ -96,33 +95,23 @@ export const SpringPopover: React.FC<SpringPopoverProps> = ({
             role="menu"
             initial={{
               opacity: 0,
-              scaleX: 0.06,
-              scaleY: 0.06,
-              borderRadius: 56,
+              scale: 0.22,
             }}
             animate={{
               opacity: 1,
-              scaleX: 1,
-              scaleY: 1,
-              borderRadius: 28,
+              scale: 1,
               transition: {
                 opacity: { duration: 0.12, ease: 'easeOut' },
-                borderRadius: { type: 'spring', stiffness: 320, damping: 24 },
-                // 横向稍快稍弹、纵向稍重微滞后，形成从一个点向四周扩散的冻肉/果冻弹性起伏
-                scaleX: { type: 'spring', stiffness: 420, damping: 16.5, mass: 0.78 },
-                scaleY: { type: 'spring', stiffness: 310, damping: 14.5, mass: 0.98 },
+                // 克制的 iOS 原生弹簧（阻尼比 ~0.73）：展开到最大微过冲 ~3% 后轻收定住，绝不乱晃
+                scale: { type: 'spring', stiffness: 460, damping: 29, mass: 0.85 },
               },
             }}
             exit={{
               opacity: 0,
-              scaleX: 0.06,
-              scaleY: 0.06,
-              borderRadius: 56,
+              scale: 0.22,
               transition: {
-                opacity: { duration: 0.16, ease: [0.4, 0, 1, 1] },
-                scaleX: { duration: 0.19, ease: [0.42, 0, 0.2, 1] },
-                scaleY: { duration: 0.23, ease: [0.42, 0, 0.2, 1] },
-                borderRadius: { duration: 0.2, ease: 'easeIn' },
+                duration: 0.15,
+                ease: [0.32, 0.72, 0, 1],
               },
             }}
             style={{
@@ -132,7 +121,7 @@ export const SpringPopover: React.FC<SpringPopoverProps> = ({
               bottom: openUpward ? bottom : undefined,
               width,
               transformOrigin: `${originX} ${originY}`,
-              willChange: 'transform, opacity, border-radius',
+              willChange: 'transform, opacity',
             }}
             onClick={(e) => e.stopPropagation()}
             className="zhiwu-liquid-glass rounded-[28px] overflow-hidden"
