@@ -2,14 +2,13 @@ import React, { useState } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
-  ChevronRight,
   Code2,
   ExternalLink,
   FileText,
-  FlaskConical,
   Laptop,
   Loader2,
   Plus,
+  RotateCcw,
   Sparkles,
   Trash2,
 } from 'lucide-react';
@@ -25,7 +24,6 @@ import {
 import { SPIRIT_OPTIONS, type SpiritKey } from '../lib/spirits';
 import { testGitHubConnection } from '../lib/github';
 import { SpiritSprite } from './SpiritPet';
-import { LabPlayground } from './LabPlayground';
 
 export interface SettingsContentProps {
   initialSection?: 'appearance' | 'sync';
@@ -46,6 +44,7 @@ export interface SettingsContentProps {
   onSaveRepo: (config: GitHubConfig, activate?: boolean) => Promise<void>;
   onSelectRepo: (repoId: string) => Promise<void>;
   onDeleteRepo: (repoId: string) => Promise<void>;
+  onOverwriteRepoLocal: (repoId: string) => Promise<void>;
   onClearCache: () => Promise<void>;
   onAfterAction?: () => void;
 }
@@ -66,6 +65,7 @@ interface RepoCardEditorProps {
   onToggle: () => void;
   onSave: (cfg: GitHubConfig, activate: boolean) => Promise<void>;
   onActivate?: () => Promise<void>;
+  onOverwriteLocal?: () => Promise<void>;
   onDelete?: () => Promise<void>;
   onCancelNew?: () => void;
 }
@@ -78,6 +78,7 @@ const RepoAccordionCard: React.FC<RepoCardEditorProps> = ({
   onToggle,
   onSave,
   onActivate,
+  onOverwriteLocal,
   onDelete,
   onCancelNew,
 }) => {
@@ -89,6 +90,7 @@ const RepoAccordionCard: React.FC<RepoCardEditorProps> = ({
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [overwriting, setOverwriting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const cleanedForDisplay = cleanRepoInput(repo);
@@ -342,24 +344,55 @@ const RepoAccordionCard: React.FC<RepoCardEditorProps> = ({
                 取消
               </button>
             ) : (
-              onDelete && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!confirmRemove) {
-                      setConfirmRemove(true);
-                    } else {
-                      void onDelete();
-                    }
-                  }}
-                  className={`inline-flex items-center gap-1 text-xs font-medium py-1 shrink-0 transition ${
-                    confirmRemove ? 'text-red-600 font-semibold' : 'text-paper-muted hover:text-red-500'
-                  }`}
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>{confirmRemove ? '再点确认移除' : '移除'}</span>
-                </button>
-              )
+              <div className="flex items-center gap-3 shrink-0">
+                {onOverwriteLocal && (
+                  <button
+                    type="button"
+                    disabled={overwriting}
+                    onClick={async () => {
+                      if (
+                        !window.confirm(
+                          `确定用云端内容覆盖「${displayName}」的本地数据吗？未同步的本地改动会被清空。`
+                        )
+                      ) {
+                        return;
+                      }
+                      setOverwriting(true);
+                      try {
+                        await onOverwriteLocal();
+                      } finally {
+                        setOverwriting(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 text-xs font-medium py-1 text-paper-muted hover:text-paper-ink disabled:opacity-50 transition"
+                  >
+                    {overwriting ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    )}
+                    <span>{overwriting ? '覆盖中...' : '覆盖本地'}</span>
+                  </button>
+                )}
+                {onDelete && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!confirmRemove) {
+                        setConfirmRemove(true);
+                      } else {
+                        void onDelete();
+                      }
+                    }}
+                    className={`inline-flex items-center gap-1 text-xs font-medium py-1 transition ${
+                      confirmRemove ? 'text-red-600 font-semibold' : 'text-paper-muted hover:text-red-500'
+                    }`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{confirmRemove ? '再点确认移除' : '移除'}</span>
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </form>
@@ -387,6 +420,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
   onSaveRepo,
   onSelectRepo,
   onDeleteRepo,
+  onOverwriteRepoLocal,
   onClearCache,
   onAfterAction,
 }) => {
@@ -398,7 +432,6 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
   // 仓库列表默认全部折叠；如果当前还没有任何仓库，则自动打开新增表单
   const [openRepoId, setOpenRepoId] = useState<string | null>(null);
   const [addingNew, setAddingNew] = useState<boolean>(repos.length === 0);
-  const [labOpen, setLabOpen] = useState(false);
 
   const visibleSkins = SKIN_OPTIONS.filter((s) => s.group === skinGroup);
   const lastRepo = repos.length > 0 ? repos[repos.length - 1] : null;
@@ -719,21 +752,6 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
             )}
           </div>
 
-          {/* 5. 实验室（弹窗与动效测试页） */}
-          <button
-            type="button"
-            onClick={() => setLabOpen(true)}
-            className="w-full rounded-[22px] bg-paper-surface border-[0.5px] border-paper-border px-4 min-h-[54px] flex items-center justify-between gap-3 text-left hover:bg-paper-sub active:bg-paper-sub transition"
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <FlaskConical className="w-4 h-4 text-paper-ink shrink-0" />
-              <span className="text-[14.5px] font-semibold text-paper-ink">实验室</span>
-            </div>
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="text-[12px] text-paper-muted truncate">弹窗与动效测试</span>
-              <ChevronRight className="w-4 h-4 text-paper-muted shrink-0" />
-            </div>
-          </button>
         </div>
       ) : (
         <div className="space-y-3 pb-2">
@@ -772,6 +790,10 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
                 }}
                 onActivate={async () => {
                   await onSelectRepo(id);
+                  onAfterAction?.();
+                }}
+                onOverwriteLocal={async () => {
+                  await onOverwriteRepoLocal(id);
                   onAfterAction?.();
                 }}
                 onDelete={async () => {
@@ -817,32 +839,27 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
             </button>
           )}
 
-          {/* 覆盖本地 / 清空缓存 */}
-          <div className="rounded-[22px] bg-paper-surface border-[0.5px] border-paper-border px-4 py-3 flex items-center justify-between gap-3">
-            <span className="text-xs text-paper-muted">
-              {repos.length > 0 ? '以云端为准重拉当前仓库' : '当前为本地离线存储'}
-            </span>
-            <button
-              type="button"
-              onClick={async () => {
-                const msg =
-                  repos.length > 0
-                    ? '确定用云端内容覆盖当前仓库的本地数据吗？未同步的本地改动会被清空。'
-                    : '确定清空本地缓存吗？';
-                if (window.confirm(msg)) {
-                  await onClearCache();
-                  onAfterAction?.();
-                }
-              }}
-              className="inline-flex items-center gap-1 text-xs font-medium text-red-500 hover:text-red-600 transition py-1 shrink-0"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>{repos.length > 0 ? '覆盖本地' : '清空缓存'}</span>
-            </button>
-          </div>
+          {/* 纯本地离线模式时保留清空缓存 */}
+          {repos.length === 0 && (
+            <div className="rounded-[22px] bg-paper-surface border-[0.5px] border-paper-border px-4 py-3 flex items-center justify-between gap-3">
+              <span className="text-xs text-paper-muted">当前为本地离线存储</span>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (window.confirm('确定清空本地缓存吗？')) {
+                    await onClearCache();
+                    onAfterAction?.();
+                  }
+                }}
+                className="inline-flex items-center gap-1 text-xs font-medium text-red-500 hover:text-red-600 transition py-1 shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>清空缓存</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
-      {labOpen && <LabPlayground onClose={() => setLabOpen(false)} />}
     </div>
   );
 };

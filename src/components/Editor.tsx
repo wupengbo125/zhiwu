@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bold,
@@ -54,7 +54,8 @@ interface EditorProps {
   onToggleToc: () => void;
   onTogglePin: (path: string) => void;
   onChangeMode: (mode: EditorMode) => void;
-  onChangeContent: (path: string, content: string) => void;
+  onChangeContent: (path: string, content: string) => Promise<void> | void;
+  flushDraftRef?: React.MutableRefObject<(() => Promise<string | null>) | null>;
   availableFolders: string[];
   onCreateNote: () => void;
   onRenameNote: (oldPath: string, newPath: string) => Promise<void>;
@@ -111,6 +112,7 @@ export const Editor: React.FC<EditorProps> = ({
   onTogglePin,
   onChangeMode,
   onChangeContent,
+  flushDraftRef,
   availableFolders,
   onCreateNote,
   onRenameNote,
@@ -127,56 +129,169 @@ export const Editor: React.FC<EditorProps> = ({
   const previewRef = useRef<HTMLDivElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
 
+  // Uncontrolled draft buffer refs — React NEVER overwrites textarea.value mid-typing,
+  // eliminating cursor jump on delete and iOS voice dictation duplication.
+  const draftTitleRef = useRef('');
+  const draftBodyRef = useRef('');
+  const dirtyRef = useRef(false);
+  const activeNotePathRef = useRef<string | null>(null);
+  const splitDebounceRef = useRef<number | null>(null);
+
   const [isRenaming, setIsRenaming] = useState(false);
   const [draftPath, setDraftPath] = useState('');
   const [actionSheetOpen, setActionSheetOpen] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
-  const [keyboardInset, setKeyboardInset] = useState(0);
+  const [draftWordCount, setDraftWordCount] = useState(0);
+  const [splitPreviewContent, setSplitPreviewContent] = useState<string | null>(null);
+
+  // Track mobile breakpoint & exact visualViewport box for single-scroll keyboard-safe write mode
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+  const [viewportBox, setViewportBox] = useState<{ top: number; height: number } | null>(null);
 
   const isCode = note ? isCodeFile(note.path) : false;
-  const { title: parsedTitle, body: parsedBody } = useMemo(
-    () => (isCode ? { title: '', body: note?.content || '' } : splitTitleAndBody(note?.content || '')),
-    [note?.content, isCode]
-  );
+  const isEditing = mode === 'write' || mode === 'split';
+  const isMobileWrite = isMobile && mode === 'write';
 
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const onChange = () => setIsMobile(mq.matches);
+    onChange();
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  // Lock page scroll & track visualViewport cleanly in mobile write mode:
+  // Result: 1 scrollbar only (the textarea), toolbar always sits flush above keyboard,
+  // and typed lines never hide under the keyboard.
+  useEffect(() => {
+    if (!isMobileWrite) {
+      setViewportBox(null);
+      return;
+    }
+
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    const prevBodyOverflow = document.body.style.overflow;
+    document.documentElement.style.overflow = 'hidden';
+    document.body.style.overflow = 'hidden';
+
+    const updateBox = () => {
+      const vv = window.visualViewport;
+      if (vv) {
+        setViewportBox({
+          top: Math.max(0, Math.round(vv.offsetTop)),
+          height: Math.round(vv.height),
+        });
+      } else {
+        setViewportBox({ top: 0, height: window.innerHeight });
+      }
+    };
+
+    updateBox();
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', updateBox);
+    vv?.addEventListener('scroll', updateBox);
+    window.addEventListener('resize', updateBox);
+
+    return () => {
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      document.body.style.overflow = prevBodyOverflow;
+      vv?.removeEventListener('resize', updateBox);
+      vv?.removeEventListener('scroll', updateBox);
+      window.removeEventListener('resize', updateBox);
+    };
+  }, [isMobileWrite]);
+
+  // Initialize uncontrolled DOM inputs ONLY when note.path changes or entering edit mode
   useEffect(() => {
     setIsRenaming(false);
     setActionSheetOpen(false);
+    setSplitPreviewContent(null);
   }, [note?.path]);
 
-  // Auto-focus title input when a brand-new blank note is created
   useEffect(() => {
-    if (mode === 'write' && note && note.content === '') {
+    if (!note || !isEditing) return;
+    const { title, body } = isCode
+      ? { title: '', body: note.content }
+      : splitTitleAndBody(note.content);
+
+    activeNotePathRef.current = note.path;
+    draftTitleRef.current = title;
+    draftBodyRef.current = body;
+    dirtyRef.current = false;
+    setDraftWordCount(note.content.replace(/\s+/g, '').length);
+
+    if (titleInputRef.current) {
+      titleInputRef.current.value = title;
+    }
+    if (textareaRef.current) {
+      textareaRef.current.value = body;
+    }
+
+    // Auto-focus title input when a brand-new blank note is created
+    if (mode === 'write' && note.content === '') {
       requestAnimationFrame(() => {
         titleInputRef.current?.focus();
       });
     }
-  }, [mode, note?.path]);
+    // Intentionally depend on note.path & isEditing only (NOT note.content)
+    // so React never resets the DOM textarea value while typing or dictating.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [note?.path, isEditing, isCode]);
 
-  // Track iOS / Android virtual keyboard height so Markdown toolbar rides right above it
+  const getCurrentDraftFullContent = useCallback((): string => {
+    const title = titleInputRef.current ? titleInputRef.current.value : draftTitleRef.current;
+    const body = textareaRef.current ? textareaRef.current.value : draftBodyRef.current;
+    draftTitleRef.current = title;
+    draftBodyRef.current = body;
+    return isCode ? body : joinTitleAndBody(title, body);
+  }, [isCode]);
+
+  // Commit draft to App.tsx (IndexedDB + state) ONLY on Done / note switch / Cmd+S / background
+  const flushDraft = useCallback(async (): Promise<string | null> => {
+    const path = activeNotePathRef.current || note?.path;
+    if (!path || !dirtyRef.current) return null;
+    const fullContent = getCurrentDraftFullContent();
+    dirtyRef.current = false;
+    await onChangeContent(path, fullContent);
+    return fullContent;
+  }, [getCurrentDraftFullContent, note?.path, onChangeContent]);
+
   useEffect(() => {
-    if (mode !== 'write') {
-      setKeyboardInset(0);
-      return;
-    }
-    const vv = window.visualViewport;
-    if (!vv) return;
-    const update = () => {
-      const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-      setKeyboardInset(inset > 80 ? inset : 0);
-    };
-    update();
-    vv.addEventListener('resize', update);
-    vv.addEventListener('scroll', update);
+    if (!flushDraftRef) return;
+    flushDraftRef.current = flushDraft;
     return () => {
-      vv.removeEventListener('resize', update);
-      vv.removeEventListener('scroll', update);
+      flushDraftRef.current = null;
     };
-  }, [mode]);
+  }, [flushDraft, flushDraftRef]);
+
+  const markDraftDirty = useCallback(() => {
+    dirtyRef.current = true;
+    const full = getCurrentDraftFullContent();
+    setDraftWordCount(full.replace(/\s+/g, '').length);
+    if (mode === 'split') {
+      if (splitDebounceRef.current) window.clearTimeout(splitDebounceRef.current);
+      splitDebounceRef.current = window.setTimeout(() => {
+        setSplitPreviewContent(full);
+      }, 220);
+    }
+  }, [getCurrentDraftFullContent, mode]);
+
+  useEffect(() => {
+    return () => {
+      if (splitDebounceRef.current) window.clearTimeout(splitDebounceRef.current);
+    };
+  }, []);
+
+  const previewSourceContent =
+    mode === 'split' && splitPreviewContent !== null
+      ? splitPreviewContent
+      : note?.content || '';
 
   const renderedHtml = useMemo(
-    () => (note ? renderMarkdown(note.content) : ''),
-    [note?.content]
+    () => (note ? renderMarkdown(previewSourceContent) : ''),
+    [note, previewSourceContent]
   );
 
   // Resolve relative images from private GitHub repos using user token
@@ -194,68 +309,111 @@ export const Editor: React.FC<EditorProps> = ({
   }, [renderedHtml, githubConfig, mode]);
 
   const wordCount = useMemo(() => {
+    if (isEditing) return draftWordCount;
     if (!note) return 0;
     return note.content.replace(/\s+/g, '').length;
-  }, [note?.content]);
+  }, [isEditing, draftWordCount, note]);
 
   const readingMinutes = useMemo(
     () => (note ? estimateReadingMinutes(note.content) : 1),
-    [note?.content]
+    [note]
   );
 
-  // Swipe right anywhere on screen to open Left Directory Drawer (ignoring code blocks/tables)
-  const updateBody = (nextBody: string) => {
-    if (!note) return;
-    onChangeContent(note.path, isCode ? nextBody : joinTitleAndBody(parsedTitle, nextBody));
-  };
-
-  const updateTitle = (nextTitle: string) => {
-    if (!note) return;
-    onChangeContent(note.path, joinTitleAndBody(nextTitle, parsedBody));
-  };
-
-  const insertSnippet = (before: string, after = '', placeholder = '') => {
+  // Helper to apply a programmatic edit to the uncontrolled textarea cleanly
+  const replaceTextareaRange = (
+    nextValue: string,
+    selStart: number,
+    selEnd: number
+  ) => {
     const el = textareaRef.current;
-    if (!el || !note) return;
-    const start = el.selectionStart;
-    const end = el.selectionEnd;
-    const selected = parsedBody.slice(start, end) || placeholder;
-    const nextBody =
-      parsedBody.slice(0, start) + before + selected + after + parsedBody.slice(end);
-    updateBody(nextBody);
+    if (!el) return;
+    el.value = nextValue;
+    draftBodyRef.current = nextValue;
+    markDraftDirty();
     requestAnimationFrame(() => {
       el.focus();
-      const cursorStart = start + before.length;
-      const cursorEnd = cursorStart + selected.length;
-      el.setSelectionRange(cursorStart, cursorEnd);
+      el.setSelectionRange(selStart, selEnd);
     });
+  };
+
+  // Line-start prefix toggle/apply (## , - , 1. , - [ ] , > ) — zero placeholder text,
+  // always modifies the start of the current line(s) where the cursor sits.
+  const applyLinePrefix = (prefix: string) => {
+    const el = textareaRef.current;
+    if (!el || !note) return;
+    const value = el.value;
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+
+    const lineStart = value.lastIndexOf('\n', start - 1) + 1;
+    const rawLineEnd = value.indexOf('\n', end);
+    const lineEnd = rawLineEnd === -1 ? value.length : rawLineEnd;
+
+    const selectedBlock = value.slice(lineStart, lineEnd);
+    const lines = selectedBlock.split('\n');
+
+    let updatedLines: string[];
+    if (prefix === '1. ') {
+      const allNumbered = lines.every((l) => /^\d+\.\s/.test(l));
+      updatedLines = allNumbered
+        ? lines.map((l) => l.replace(/^\d+\.\s/, ''))
+        : lines.map((l, idx) => `${idx + 1}. ${l}`);
+    } else {
+      const allPrefixed = lines.every((l) => l.startsWith(prefix));
+      updatedLines = allPrefixed
+        ? lines.map((l) => l.slice(prefix.length))
+        : lines.map((l) => prefix + l);
+    }
+
+    const replacement = updatedLines.join('\n');
+    const nextValue = value.slice(0, lineStart) + replacement + value.slice(lineEnd);
+    const deltaFirst = updatedLines[0].length - lines[0].length;
+    const deltaTotal = replacement.length - selectedBlock.length;
+
+    const nextStart = Math.max(lineStart, start + deltaFirst);
+    const nextEnd = Math.max(nextStart, end + deltaTotal);
+    replaceTextareaRange(nextValue, nextStart, nextEnd);
+  };
+
+  // Inline / block wrapper (** , == , ` , ``` , [](https://)) — zero placeholder text
+  const wrapSelection = (before: string, after = '') => {
+    const el = textareaRef.current;
+    if (!el || !note) return;
+    const value = el.value;
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    const selected = value.slice(start, end);
+    const nextValue = value.slice(0, start) + before + selected + after + value.slice(end);
+    const cursorStart = start + before.length;
+    const cursorEnd = cursorStart + selected.length;
+    replaceTextareaRange(nextValue, cursorStart, cursorEnd);
   };
 
   const handleTextareaKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (!note) return;
     const el = e.currentTarget;
+    const value = el.value;
 
     if (e.key === 'Tab') {
       e.preventDefault();
       const start = el.selectionStart;
       const end = el.selectionEnd;
-      const nextBody = parsedBody.slice(0, start) + '  ' + parsedBody.slice(end);
-      updateBody(nextBody);
-      requestAnimationFrame(() => el.setSelectionRange(start + 2, start + 2));
+      const nextBody = value.slice(0, start) + '  ' + value.slice(end);
+      replaceTextareaRange(nextBody, start + 2, start + 2);
       return;
     }
 
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       const start = el.selectionStart;
-      const lineStart = parsedBody.lastIndexOf('\n', start - 1) + 1;
-      const lineBeforeCursor = parsedBody.slice(lineStart, start);
+      const end = el.selectionEnd;
+      const lineStart = value.lastIndexOf('\n', start - 1) + 1;
+      const lineBeforeCursor = value.slice(lineStart, start);
 
       const emptyListMatch = lineBeforeCursor.match(/^(\s*)(?:[-*+]\s+\[[ xX]\]|[-*+]|\d+\.)\s*$/);
       if (emptyListMatch) {
         e.preventDefault();
-        const nextBody = parsedBody.slice(0, lineStart) + parsedBody.slice(start);
-        updateBody(nextBody);
-        requestAnimationFrame(() => el.setSelectionRange(lineStart, lineStart));
+        const nextBody = value.slice(0, lineStart) + value.slice(end);
+        replaceTextareaRange(nextBody, lineStart, lineStart);
         return;
       }
 
@@ -263,11 +421,8 @@ export const Editor: React.FC<EditorProps> = ({
       if (taskMatch) {
         e.preventDefault();
         const prefix = `\n${taskMatch[1]}${taskMatch[2]} [ ] `;
-        const nextBody = parsedBody.slice(0, start) + prefix + parsedBody.slice(el.selectionEnd);
-        updateBody(nextBody);
-        requestAnimationFrame(() =>
-          el.setSelectionRange(start + prefix.length, start + prefix.length)
-        );
+        const nextBody = value.slice(0, start) + prefix + value.slice(end);
+        replaceTextareaRange(nextBody, start + prefix.length, start + prefix.length);
         return;
       }
 
@@ -275,11 +430,8 @@ export const Editor: React.FC<EditorProps> = ({
       if (bulletMatch) {
         e.preventDefault();
         const prefix = `\n${bulletMatch[1]}${bulletMatch[2]} `;
-        const nextBody = parsedBody.slice(0, start) + prefix + parsedBody.slice(el.selectionEnd);
-        updateBody(nextBody);
-        requestAnimationFrame(() =>
-          el.setSelectionRange(start + prefix.length, start + prefix.length)
-        );
+        const nextBody = value.slice(0, start) + prefix + value.slice(end);
+        replaceTextareaRange(nextBody, start + prefix.length, start + prefix.length);
         return;
       }
 
@@ -288,11 +440,8 @@ export const Editor: React.FC<EditorProps> = ({
         e.preventDefault();
         const nextNum = Number(orderedMatch[2]) + 1;
         const prefix = `\n${orderedMatch[1]}${nextNum}. `;
-        const nextBody = parsedBody.slice(0, start) + prefix + parsedBody.slice(el.selectionEnd);
-        updateBody(nextBody);
-        requestAnimationFrame(() =>
-          el.setSelectionRange(start + prefix.length, start + prefix.length)
-        );
+        const nextBody = value.slice(0, start) + prefix + value.slice(end);
+        replaceTextareaRange(nextBody, start + prefix.length, start + prefix.length);
         return;
       }
     }
@@ -317,7 +466,7 @@ export const Editor: React.FC<EditorProps> = ({
       ).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`;
       const assetPath = `assets/img-${stamp}.${ext}`;
       await uploadBinaryToGitHub(githubConfig, assetPath, base64);
-      insertSnippet(`![](${assetPath})\n`);
+      wrapSelection(`![](${assetPath})\n`);
       onToast('图片已存进仓库');
     } catch (err) {
       onToast(err instanceof Error ? `图片上传失败：${err.message}` : '图片上传失败');
@@ -346,7 +495,7 @@ export const Editor: React.FC<EditorProps> = ({
       const idx = Number(target.getAttribute('data-task-index'));
       if (!Number.isNaN(idx)) {
         const updated = toggleMarkdownTask(note.content, idx);
-        onChangeContent(note.path, updated);
+        await onChangeContent(note.path, updated);
       }
       return;
     }
@@ -358,9 +507,11 @@ export const Editor: React.FC<EditorProps> = ({
       if (code) {
         try {
           await navigator.clipboard.writeText(code);
-          copyBtn.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#10b981" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none"><path d="M20 6 9 17l-5-5"/></svg>';
+          copyBtn.innerHTML =
+            '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#10b981" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none"><path d="M20 6 9 17l-5-5"/></svg>';
           window.setTimeout(() => {
-            copyBtn.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
+            copyBtn.innerHTML =
+              '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
           }, 1500);
         } catch {
           onToast('复制失败');
@@ -371,8 +522,9 @@ export const Editor: React.FC<EditorProps> = ({
 
   const handleCopyMarkdown = async () => {
     if (!note) return;
+    const contentToCopy = isEditing && dirtyRef.current ? getCurrentDraftFullContent() : note.content;
     try {
-      await navigator.clipboard.writeText(note.content);
+      await navigator.clipboard.writeText(contentToCopy);
       onToast('已复制全文 Markdown');
     } catch {
       onToast('复制失败');
@@ -381,11 +533,12 @@ export const Editor: React.FC<EditorProps> = ({
 
   const handleDownloadMarkdown = () => {
     if (!note) return;
-    const blob = new Blob([note.content], { type: 'text/markdown;charset=utf-8' });
+    const contentToSave = isEditing && dirtyRef.current ? getCurrentDraftFullContent() : note.content;
+    const blob = new Blob([contentToSave], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${getNoteDisplayTitle(note.path, note.content)}.md`;
+    a.download = `${getNoteDisplayTitle(note.path, contentToSave)}.md`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -403,6 +556,7 @@ export const Editor: React.FC<EditorProps> = ({
     if (!cleaned) return;
     const finalPath = /\.(md|markdown|txt)$/i.test(cleaned) ? cleaned : `${cleaned}.md`;
     if (finalPath !== note.path) {
+      await flushDraft();
       await onRenameNote(note.path, finalPath);
     }
   };
@@ -449,9 +603,7 @@ export const Editor: React.FC<EditorProps> = ({
 
   if (!note) {
     return (
-      <div
-        className="flex-1 flex flex-col min-h-[100dvh] md:h-full min-w-0"
-      >
+      <div className="flex-1 flex flex-col min-h-[100dvh] md:h-full min-w-0">
         <header className="md:hidden fixed top-0 left-0 right-0 z-30 zhiwu-mobile-header">
           <div className="px-3 pb-2 flex items-center justify-between min-h-[44px]">
             <button
@@ -492,19 +644,44 @@ export const Editor: React.FC<EditorProps> = ({
     );
   }
 
+  const mobileWriteShellStyle: React.CSSProperties | undefined =
+    isMobileWrite && viewportBox
+      ? {
+          position: 'fixed',
+          left: 0,
+          right: 0,
+          top: `${viewportBox.top}px`,
+          height: `${viewportBox.height}px`,
+          overflow: 'hidden',
+          backgroundColor: 'var(--paper-bg)',
+          zIndex: 20,
+        }
+      : undefined;
+
   return (
     <div
-      className="flex-1 flex flex-col min-h-[100dvh] md:h-full min-w-0"
+      style={mobileWriteShellStyle}
+      className={`flex-1 flex flex-col min-w-0 ${
+        isMobileWrite ? 'h-[100dvh] overflow-hidden' : 'min-h-[100dvh] md:h-full'
+      }`}
     >
       {/* ====================================================================
-          MOBILE TOP BAR (100% Solid Opaque — Zero Bottom Dock!)
-          Left: ☰ + Title   |   Right: + (new in current dir) + 编辑/完成 + ···
+          MOBILE TOP BAR
+          In read mode: fixed top bar over window scroll.
+          In write mode: static flex header inside the locked visualViewport box.
           ==================================================================== */}
-      <header className="md:hidden fixed top-0 left-0 right-0 z-30 zhiwu-mobile-header">
+      <header
+        className={`md:hidden z-30 zhiwu-mobile-header ${
+          isMobileWrite ? 'shrink-0' : 'fixed top-0 left-0 right-0'
+        }`}
+      >
         <div className="px-3 pb-2 flex items-center justify-between gap-1.5 min-h-[44px]">
           <button
             type="button"
-            onClick={onOpenDrawer}
+            onClick={async () => {
+              await flushDraft();
+              onOpenDrawer();
+            }}
             className="w-9 h-9 -ml-1 flex items-center justify-center rounded-xl text-paper-ink active:bg-paper-sub shrink-0"
             aria-label="打开目录"
           >
@@ -726,7 +903,10 @@ export const Editor: React.FC<EditorProps> = ({
           {githubConfig && (
             <button
               type="button"
-              onClick={onSync}
+              onClick={async () => {
+                await flushDraft();
+                onSync();
+              }}
               disabled={isSyncing}
               className="w-8 h-8 flex items-center justify-center rounded-lg text-paper-muted hover:text-paper-ink hover:bg-paper-sub transition"
               title="同步到 GitHub (⌘/Ctrl + S)"
@@ -748,7 +928,11 @@ export const Editor: React.FC<EditorProps> = ({
 
       {/* Per-Note Sync Error Banner */}
       {note.syncError && note.status !== 'conflict' && (
-        <div className="bg-red-500/12 border-b border-red-500/25 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs mt-[calc(env(safe-area-inset-top,0px)+54px)] md:mt-0">
+        <div
+          className={`bg-red-500/12 border-b border-red-500/25 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 ${
+            isMobileWrite ? '' : 'mt-[calc(env(safe-area-inset-top,0px)+54px)] md:mt-0'
+          }`}
+        >
           <div className="flex items-center gap-2 text-red-700 dark:text-red-300 min-w-0">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span className="break-all">同步失败：{note.syncError}</span>
@@ -781,7 +965,11 @@ export const Editor: React.FC<EditorProps> = ({
 
       {/* Conflict Resolution Banner */}
       {note.status === 'conflict' && (
-        <div className="bg-amber-500/15 border-b border-amber-500/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs mt-[calc(env(safe-area-inset-top,0px)+54px)] md:mt-0">
+        <div
+          className={`bg-amber-500/15 border-b border-amber-500/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 ${
+            isMobileWrite ? '' : 'mt-[calc(env(safe-area-inset-top,0px)+54px)] md:mt-0'
+          }`}
+        >
           <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>这篇笔记在另一台设备也被改过，两边内容都已保留：</span>
@@ -815,43 +1003,49 @@ export const Editor: React.FC<EditorProps> = ({
       {/* ====================================================================
           MAIN PAPER WORKSPACE
           ==================================================================== */}
-      <div className="flex-1 flex flex-col md:flex-row md:min-h-0 md:overflow-hidden">
-        {/* WRITE PANE: Dedicated Title Input + Crisp Normal-Caret Body Textarea */}
-        {(mode === 'write' || mode === 'split') && (
+      <div
+        className={`flex-1 flex flex-col md:flex-row ${
+          isMobileWrite ? 'min-h-0 overflow-hidden' : 'md:min-h-0 md:overflow-hidden'
+        }`}
+      >
+        {/* WRITE PANE: Single-scroll flex column with uncontrolled DOM inputs */}
+        {isEditing && (
           <div
-            className={`flex-1 flex flex-col min-h-[100dvh] md:min-h-0 ${
+            className={`flex-1 flex flex-col min-h-0 overflow-hidden ${
               mode === 'split' ? 'border-r border-paper-border' : ''
             }`}
           >
             <div
-              className={`flex-1 flex flex-col w-full ${widthClass} mx-auto px-5 md:px-12 pt-[calc(env(safe-area-inset-top,0px)+60px)] md:pt-7`}
+              className={`flex-1 min-h-0 flex flex-col w-full ${widthClass} mx-auto px-5 md:px-12 pt-3 md:pt-7`}
             >
-              {/* Title Input with clean placeholder & proportional caret (Markdown notes only) */}
-              {!isCode && <input
-                ref={titleInputRef}
-                type="text"
-                value={parsedTitle}
-                onChange={(e) => updateTitle(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    textareaRef.current?.focus();
-                  }
-                }}
-                placeholder="请输入标题"
-                className={`w-full bg-transparent text-paper-ink placeholder:text-paper-muted font-bold text-[19px] md:text-[22px] leading-[1.35] pb-2 mb-2.5 border-b border-paper-border focus:outline-none ${fontClass}`}
-              />}
+              {/* Title Input (uncontrolled, Markdown notes only) */}
+              {!isCode && (
+                <input
+                  ref={titleInputRef}
+                  type="text"
+                  defaultValue=""
+                  onInput={markDraftDirty}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      textareaRef.current?.focus();
+                    }
+                  }}
+                  placeholder="请输入标题"
+                  className={`shrink-0 w-full bg-transparent text-paper-ink placeholder:text-paper-muted font-bold text-[19px] md:text-[22px] leading-[1.35] pb-2 mb-2.5 border-b border-paper-border focus:outline-none ${fontClass}`}
+                />
+              )}
 
-              {/* Body Textarea with crisp leading-[1.65] (no oversized iOS caret!) */}
+              {/* Body Textarea — the ONLY scrollable surface in mobile write mode */}
               <textarea
                 ref={textareaRef}
-                value={parsedBody}
-                onChange={(e) => updateBody(e.target.value)}
+                defaultValue=""
+                onInput={markDraftDirty}
                 onKeyDown={handleTextareaKeyDown}
                 onPaste={handlePaste}
                 placeholder="开始写正文，支持 Markdown..."
                 spellCheck={false}
-                className={`flex-1 w-full resize-none bg-transparent text-paper-ink placeholder:text-paper-muted leading-[1.65] pb-28 md:pb-12 focus:outline-none ${fontClass} ${editorTextSize}`}
+                className={`flex-1 min-h-0 w-full resize-none overflow-y-auto overscroll-contain bg-transparent text-paper-ink placeholder:text-paper-muted leading-[1.65] pb-10 md:pb-12 focus:outline-none ${fontClass} ${editorTextSize}`}
               />
             </div>
 
@@ -867,23 +1061,24 @@ export const Editor: React.FC<EditorProps> = ({
               }}
             />
 
-            {/* Full, Practical Markdown Toolbar (rides cleanly above iOS keyboard) */}
+            {/* Static Flex Markdown Toolbar (always sits flush above iOS keyboard, zero overlay) */}
             <div
               data-spirit-perch="toolbar"
-              className="fixed left-0 right-0 z-30 md:static flex items-center justify-between gap-2 px-2.5 md:px-6 py-1.5 border-t border-paper-border shrink-0"
+              className="shrink-0 flex items-center justify-between gap-2 px-2.5 md:px-6 py-1.5 border-t-[0.5px] border-paper-border"
               style={{
-                bottom: `${keyboardInset}px`,
                 backgroundColor: 'var(--paper-bg-solid)',
                 paddingBottom:
-                  keyboardInset > 0 ? '6px' : 'max(8px, env(safe-area-inset-bottom, 0px))',
+                  isMobileWrite && viewportBox && viewportBox.height < window.innerHeight - 100
+                    ? '6px'
+                    : 'max(8px, env(safe-area-inset-bottom, 0px))',
               }}
             >
               <div className="flex items-center gap-0.5 overflow-x-auto no-scrollbar flex-1">
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => insertSnippet('## ', '', '小标题')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center gap-1 text-xs font-medium text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
+                  onClick={() => applyLinePrefix('## ')}
+                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
                   title="标题 (##)"
                 >
                   <Hash className="w-4 h-4" />
@@ -891,8 +1086,8 @@ export const Editor: React.FC<EditorProps> = ({
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => insertSnippet('**', '**', '加粗')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
+                  onClick={() => wrapSelection('**', '**')}
+                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
                   title="加粗 (**)"
                 >
                   <Bold className="w-4 h-4" />
@@ -900,8 +1095,8 @@ export const Editor: React.FC<EditorProps> = ({
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => insertSnippet('==', '==', '重点')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
+                  onClick={() => wrapSelection('==', '==')}
+                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
                   title="高亮 (==)"
                 >
                   <Highlighter className="w-4 h-4" />
@@ -909,8 +1104,8 @@ export const Editor: React.FC<EditorProps> = ({
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => insertSnippet('- ', '', '列表项')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
+                  onClick={() => applyLinePrefix('- ')}
+                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
                   title="无序列表 (-)"
                 >
                   <List className="w-4 h-4" />
@@ -918,8 +1113,8 @@ export const Editor: React.FC<EditorProps> = ({
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => insertSnippet('1. ', '', '第一项')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
+                  onClick={() => applyLinePrefix('1. ')}
+                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
                   title="有序列表 (1.)"
                 >
                   <ListOrdered className="w-4 h-4" />
@@ -927,8 +1122,8 @@ export const Editor: React.FC<EditorProps> = ({
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => insertSnippet('- [ ] ', '', '待办事项')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
+                  onClick={() => applyLinePrefix('- [ ] ')}
+                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
                   title="待办清单 (- [ ])"
                 >
                   <CheckSquare className="w-4 h-4" />
@@ -936,8 +1131,8 @@ export const Editor: React.FC<EditorProps> = ({
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => insertSnippet('> ', '', '引用')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
+                  onClick={() => applyLinePrefix('> ')}
+                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
                   title="引用 (>)"
                 >
                   <Quote className="w-4 h-4" />
@@ -945,8 +1140,8 @@ export const Editor: React.FC<EditorProps> = ({
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => insertSnippet('`', '`', '代码')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
+                  onClick={() => wrapSelection('`', '`')}
+                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
                   title="行内代码 (`)"
                 >
                   <Code className="w-4 h-4" />
@@ -954,8 +1149,8 @@ export const Editor: React.FC<EditorProps> = ({
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => insertSnippet('```\n', '\n```', '代码')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
+                  onClick={() => wrapSelection('```\n', '\n```')}
+                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
                   title="代码块 (```)"
                 >
                   <Terminal className="w-4 h-4" />
@@ -963,8 +1158,8 @@ export const Editor: React.FC<EditorProps> = ({
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => insertSnippet('\n---\n')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
+                  onClick={() => wrapSelection('\n---\n')}
+                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
                   title="分割线 (---)"
                 >
                   <Minus className="w-4 h-4" />
@@ -972,8 +1167,8 @@ export const Editor: React.FC<EditorProps> = ({
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => insertSnippet('[', '](https://)', '链接文字')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
+                  onClick={() => wrapSelection('[', '](https://)')}
+                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
                   title="插入链接"
                 >
                   <Link2 className="w-4 h-4" />
@@ -983,7 +1178,7 @@ export const Editor: React.FC<EditorProps> = ({
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => imageInputRef.current?.click()}
                   disabled={uploadingImage}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub disabled:opacity-40 shrink-0"
+                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub disabled:opacity-40 shrink-0"
                   title="插入图片"
                 >
                   <ImagePlus className="w-4 h-4" />
@@ -996,7 +1191,7 @@ export const Editor: React.FC<EditorProps> = ({
           </div>
         )}
 
-        {/* READ / PREVIEW PANE (Zero Bottom Dock — Pure Full-Page Paper!) */}
+        {/* READ / PREVIEW PANE */}
         {(mode === 'read' || mode === 'split') && (
           <div
             ref={previewRef}
@@ -1030,7 +1225,7 @@ export const Editor: React.FC<EditorProps> = ({
                   <div className="overflow-x-auto py-3">
                     <table className="w-full border-collapse font-mono text-[12.5px] md:text-[13px] leading-[1.62] text-paper-ink">
                       <tbody>
-                        {note.content.split('\n').map((line, i) => (
+                        {previewSourceContent.split('\n').map((line, i) => (
                           <tr key={i} className="hover:bg-paper-sub/45">
                             <td className="select-none text-right align-top pl-3 pr-3 text-[11px] text-paper-muted/65 tabular-nums w-[1%] whitespace-nowrap">
                               {i + 1}
@@ -1042,7 +1237,7 @@ export const Editor: React.FC<EditorProps> = ({
                     </table>
                   </div>
                 </div>
-              ) : note.content.trim() ? (
+              ) : previewSourceContent.trim() ? (
                 <article
                   onClick={handlePreviewClick}
                   className={`prose-zhiwu ${sizeClass} ${fontClass}`}
@@ -1060,7 +1255,7 @@ export const Editor: React.FC<EditorProps> = ({
               <footer className="mt-12 pt-4 border-t border-paper-border flex items-center justify-between text-[11.5px] text-paper-muted tabular-nums">
                 <span>
                   {isCode
-                    ? `${note.content.split('\n').length} 行 · ${getCodeLanguageLabel(note.path)} · ${currentFolderLabel}`
+                    ? `${previewSourceContent.split('\n').length} 行 · ${getCodeLanguageLabel(note.path)} · ${currentFolderLabel}`
                     : `${wordCount} 字 · 约 ${readingMinutes} 分钟 · ${currentFolderLabel}`}
                 </span>
               </footer>
@@ -1080,7 +1275,10 @@ export const Editor: React.FC<EditorProps> = ({
           isSyncing={isSyncing}
           onTogglePin={() => onTogglePin(note.path)}
           onMoveToFolder={(targetFolder) => void onMoveNote(note.path, targetFolder)}
-          onSync={onSync}
+          onSync={async () => {
+            await flushDraft();
+            onSync();
+          }}
           onCopyMarkdown={handleCopyMarkdown}
           onDownloadMarkdown={handleDownloadMarkdown}
           onDelete={() => onDeleteNote(note.path)}

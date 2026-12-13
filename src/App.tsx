@@ -407,6 +407,7 @@ export default function App() {
   const syncingRef = useRef(false);
   const autoSyncTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const flushEditorDraftRef = useRef<(() => Promise<string | null>) | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -435,6 +436,8 @@ export default function App() {
         document.head.appendChild(meta);
       }
       meta.content = color;
+      root.style.backgroundColor = color;
+      document.body.style.backgroundColor = color;
     };
 
     apply();
@@ -615,8 +618,11 @@ export default function App() {
         setPaletteOpen((v) => !v);
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        if (config) runSync(config, false);
-        else showToast('已保存在本地');
+        void (async () => {
+          await flushEditorDraftRef.current?.();
+          if (config) runSync(config, false);
+          else showToast('已保存在本地');
+        })();
       } else if (e.key === 'Escape') {
         setSettingsOpen(false);
         closeMobileDrawer();
@@ -626,16 +632,19 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [config, runSync, showToast]);
 
-  // 切换应用或锁屏切入后台时，静默同步一次本地未提交的改动
+  // 切入后台时：编辑中仅落盘本地防丢，非编辑态再静默同步
   useEffect(() => {
     const onVisibilityChange = () => {
-      if (document.visibilityState === 'hidden' && config && navigator.onLine && !syncingRef.current) {
-        void runSync(config, true);
+      if (document.visibilityState === 'hidden') {
+        void flushEditorDraftRef.current?.();
+        if (mode !== 'write' && config && navigator.onLine && !syncingRef.current) {
+          void runSync(config, true);
+        }
       }
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
-  }, [config, runSync]);
+  }, [config, mode, runSync]);
 
   const scheduleAutoSync = useCallback(() => {
     if (!config || !navigator.onLine) return;
@@ -711,11 +720,11 @@ export default function App() {
 
   // Silently sync filename with the typed title when leaving write mode or switching notes
   const finalizeAutoTitleIfNeeded = useCallback(
-    async (path: string | null) => {
+    async (path: string | null, overrideContent?: string) => {
       if (!path || !isAutoDraftPath(path)) return;
       const note = notes.find((n) => n.path === path && n.status !== 'deleted');
       if (!note) return;
-      const firstLine = extractFirstLineTitle(note.content);
+      const firstLine = extractFirstLineTitle(overrideContent ?? note.content);
       if (!firstLine) return;
       const safeName = sanitizeFileName(firstLine);
       if (!safeName) return;
@@ -739,7 +748,8 @@ export default function App() {
 
   const handleSelectNote = async (path: string) => {
     if (activePath && activePath !== path) {
-      await finalizeAutoTitleIfNeeded(activePath);
+      const committed = await flushEditorDraftRef.current?.();
+      await finalizeAutoTitleIfNeeded(activePath, committed ?? undefined);
     }
     setActivePath(path);
     setActiveFolder(getFolderOfPath(path) || DEFAULT_FOLDER);
@@ -752,9 +762,10 @@ export default function App() {
   };
 
   const handleChangeMode = async (nextMode: EditorMode) => {
-    const leavingWrite = mode === 'write' && nextMode !== 'write';
+    const leavingWrite = (mode === 'write' || mode === 'split') && nextMode === 'read';
     if (leavingWrite) {
-      await finalizeAutoTitleIfNeeded(activePath);
+      const committed = await flushEditorDraftRef.current?.();
+      await finalizeAutoTitleIfNeeded(activePath, committed ?? undefined);
     }
     setMode(nextMode);
     if (leavingWrite && config && navigator.onLine) {
@@ -785,14 +796,14 @@ export default function App() {
     setMode('write');
     closeMobileDrawer();
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-    scheduleAutoSync();
   };
 
   // Every new note ALWAYS goes into a directory:
   // explicit folder (from folder row +) -> current note's folder -> activeFolder -> default `one`
   const handleCreateNote = async (explicitFolder?: string) => {
     if (activePath) {
-      await finalizeAutoTitleIfNeeded(activePath);
+      const committed = await flushEditorDraftRef.current?.();
+      await finalizeAutoTitleIfNeeded(activePath, committed ?? undefined);
     }
     const targetFolder =
       explicitFolder || getFolderOfPath(activePath) || activeFolder || DEFAULT_FOLDER;
@@ -1245,6 +1256,24 @@ export default function App() {
     }
   };
 
+  const handleOverwriteRepoLocal = async (repoId: string) => {
+    const target = repos.find((r) => (r.id || r.repo) === repoId);
+    const name = target?.label || target?.repo.split('/').pop() || '该仓库';
+    await deleteRepoDatabase(repoId);
+    if (repoId === activeRepoId) {
+      setActivePath(null);
+      setMode('read');
+      await reloadFromDB(null);
+      if (target && navigator.onLine) {
+        await runSync(target, false);
+      } else {
+        showToast(`已清空「${name}」本地缓存`);
+      }
+    } else {
+      showToast(`已清空「${name}」本地缓存，切换时将从云端拉取`);
+    }
+  };
+
   const handleInstallPwa = async () => {
     if (!installPrompt) return;
     await installPrompt.prompt();
@@ -1431,6 +1460,7 @@ export default function App() {
         onTogglePin={handleTogglePin}
         onChangeMode={handleChangeMode}
         onChangeContent={handleChangeContent}
+        flushDraftRef={flushEditorDraftRef}
         availableFolders={availableFolders}
         onCreateNote={() => handleCreateNote()}
         onRenameNote={handleRenameNote}
@@ -1494,6 +1524,7 @@ export default function App() {
           onSaveRepo={handleSaveRepo}
           onSelectRepo={handleSelectRepo}
           onDeleteRepo={handleDeleteRepo}
+          onOverwriteRepoLocal={handleOverwriteRepoLocal}
           onClearCache={handleClearCache}
           onClose={() => setSettingsOpen(false)}
         />
