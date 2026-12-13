@@ -3,7 +3,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ExternalLink,
-  EyeOff,
   Laptop,
   Loader2,
   Sparkles,
@@ -302,23 +301,6 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
                 className="px-3.5 pb-3.5 pt-2.5 border-t border-paper-border"
               >
                 <div className="grid grid-cols-4 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onChangeSpiritEnabled(false)}
-                    className={`flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-[16px] border transition-all ${
-                      !spiritEnabled
-                        ? 'border-paper-accent bg-paper-accentSoft'
-                        : 'border-transparent bg-paper-sub hover:bg-paper-sub'
-                    }`}
-                  >
-                    <div className="w-9 h-9 flex items-center justify-center text-paper-muted">
-                      <EyeOff className="w-5 h-5" strokeWidth={1.75} />
-                    </div>
-                    <span className="text-[11px] leading-tight text-paper-ink truncate w-full text-center font-medium">
-                      隐藏
-                    </span>
-                  </button>
-
                   {SPIRIT_OPTIONS.map((opt) => {
                     const active = spiritEnabled && spirit === opt.key;
                     return (
