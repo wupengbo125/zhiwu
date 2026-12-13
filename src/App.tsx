@@ -157,9 +157,9 @@ export default function App() {
     loadStringArray(PINNED_FOLDERS_KEY)
   );
 
-  // Layer 2: Permanently-mounted full-width 1:1 interactive Framer Motion spring drawer
+  // Layer 2: 4/5 宽度（80%）常驻抽屉，右侧留 1/5 缝隙专用于左滑/点击关闭目录，和条目左滑零冲突
   const calcDrawerWidth = () =>
-    typeof window !== 'undefined' ? window.innerWidth : 390;
+    typeof window !== 'undefined' ? Math.round(window.innerWidth * 0.8) : 312;
   const [drawerWidth, setDrawerWidth] = useState<number>(calcDrawerWidth);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const drawerX = useMotionValue(-calcDrawerWidth());
@@ -246,9 +246,8 @@ export default function App() {
         locked: 'none',
       };
     } else {
-      // 如果手指点在可左滑的笔记/目录条目上，100% 交给条目左滑，绝不抢占成关抽屉
-      const target = e.target as HTMLElement | null;
-      if (target?.closest('[data-swipe-row="true"]')) {
+      // 只有在右侧 1/5 缝隙区域（clientX >= drawerWidth）左滑才拉关抽屉；抽屉内部 100% 归目录和条目手势，绝不打架
+      if (t.clientX < drawerWidth) {
         edgeGestureRef.current = null;
         return;
       }

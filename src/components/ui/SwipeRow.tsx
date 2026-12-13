@@ -28,8 +28,8 @@ interface SwipeRowProps {
   children: React.ReactNode;
 }
 
-// 紧凑圆形按钮（参考腾讯 ima）：3 个按钮总宽仅 166px，左侧标题依然清晰可见
-const ACTION_SLOT_WIDTH = 50;
+// 适配 80vw 抽屉的紧凑圆形按钮：3 个按钮总宽 152px，左侧留足 160px+ 清晰显示标题
+const ACTION_SLOT_WIDTH = 46;
 
 const TONE_BG: Record<SwipeAction['tone'], string> = {
   blue: 'bg-[#007AFF] text-white shadow-[0_4px_12px_rgba(0,122,255,0.30)]',
@@ -48,11 +48,6 @@ interface SwipePillProps {
   onPress: () => void;
 }
 
-/**
- * 单个 Q 弹圆形按钮：
- * 注意 Framer Motion 的 useTransform 输入区间必须严格升序 [fullThreshold, startThreshold]（负数小的在前）！
- * 欠阻尼弹簧驱动从右往左依次真实弹跳放大（0 -> 1.14 -> 1.0）。
- */
 const SwipePill: React.FC<SwipePillProps> = ({
   action,
   index,
@@ -97,12 +92,12 @@ const SwipePill: React.FC<SwipePillProps> = ({
       className="flex flex-col items-center justify-center gap-0.5 select-none origin-center will-change-transform shrink-0"
     >
       <span
-        className={`h-9 flex items-center justify-center rounded-full transition-colors duration-150 ${
-          isConfirming ? 'w-12 px-1 bg-[#E0241A] text-white' : `w-9 ${TONE_BG[action.tone]}`
+        className={`h-8 flex items-center justify-center rounded-full transition-colors duration-150 ${
+          isConfirming ? 'w-11 px-1 bg-[#E0241A] text-white' : `w-8 ${TONE_BG[action.tone]}`
         }`}
       >
         {isConfirming ? (
-          <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
+          <span className="text-[10.5px] font-semibold tracking-tight whitespace-nowrap">
             {action.confirmLabel || '确认'}
           </span>
         ) : (
@@ -118,8 +113,8 @@ const SwipePill: React.FC<SwipePillProps> = ({
 
 /**
  * Framer Motion 物理弹簧左滑行：
- * - 左滑轻划即可弹簧展开；展开后右滑仅需轻划 24px 即刻弹回关闭
- * - 按钮区触摸隔离，点击或轻碰按钮不会误把按钮滑没
+ * - 触摸监听挂在整行外层：无论手指点在文字上还是三个按钮上，只要横向滑动超过 8px 就直接顺滑跟手收起，绝不误点按钮
+ * - 点按（移动 < 8px）按钮正常触发操作
  */
 export const SwipeRow: React.FC<SwipeRowProps> = ({
   id,
@@ -132,7 +127,7 @@ export const SwipeRow: React.FC<SwipeRowProps> = ({
   children,
 }) => {
   const [confirmKey, setConfirmKey] = useState<string | null>(null);
-  const revealWidth = Math.max(1, actions.length) * ACTION_SLOT_WIDTH + 16;
+  const revealWidth = Math.max(1, actions.length) * ACTION_SLOT_WIDTH + 14;
 
   const x = useMotionValue(0);
 
@@ -201,7 +196,7 @@ export const SwipeRow: React.FC<SwipeRowProps> = ({
     const dy = t.clientY - g.startY;
 
     if (g.locked === 'none') {
-      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
       if (Math.abs(dy) > Math.abs(dx) * 1.15) {
         g.locked = 'vertical';
         return;
@@ -242,12 +237,12 @@ export const SwipeRow: React.FC<SwipeRowProps> = ({
 
     let shouldOpen: boolean;
     if (g.baseX < -10) {
-      // 已展开状态：只需向右轻划 24px 或轻甩即刻关闭，告别艰难右滑
-      const shouldClose = dx > 24 || vx > 160 || cur > -revealWidth * 0.65;
+      // 已展开状态：无论在文字上还是三个按钮上，只要向右轻划 22px 或轻甩即刻收起
+      const shouldClose = dx > 22 || vx > 150 || cur > -revealWidth * 0.65;
       shouldOpen = !shouldClose;
     } else {
-      // 关闭状态：向左轻划 36px 或轻甩即刻 Q 弹展开
-      shouldOpen = cur < -36 || vx < -200;
+      // 关闭状态：向左轻划 34px 或轻甩即刻 Q 弹展开
+      shouldOpen = cur < -34 || vx < -200;
     }
 
     const target = shouldOpen ? -revealWidth : 0;
@@ -267,14 +262,17 @@ export const SwipeRow: React.FC<SwipeRowProps> = ({
     }
   };
 
-  const handleForegroundClickCapture = (e: React.MouseEvent) => {
+  const handleRowClickCapture = (e: React.MouseEvent) => {
+    // 如果刚刚发生了横向滑动（包括在按钮区右滑），吞掉紧随其后的 click，彻底避免误触按钮
     if (gestureRef.current.moved) {
       gestureRef.current.moved = false;
       e.preventDefault();
       e.stopPropagation();
-      return;
     }
-    if (isOpen) {
+  };
+
+  const handleForegroundClickCapture = (e: React.MouseEvent) => {
+    if (isOpen && !gestureRef.current.moved) {
       e.preventDefault();
       e.stopPropagation();
       onOpenChange(null);
@@ -300,16 +298,18 @@ export const SwipeRow: React.FC<SwipeRowProps> = ({
     <div
       data-swipe-row={actions.length > 0 && !disabled ? 'true' : undefined}
       className={`relative overflow-hidden group touch-pan-y ${roundedClass}`}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchEnd}
+      onClickCapture={handleRowClickCapture}
     >
-      {/* 底层 Q 弹圆形操作区（触摸隔离，轻碰/点击按钮不会误把按钮滑没） */}
+      {/* 底层 Q 弹圆形操作区（直接在按钮上右滑也能顺滑收起，点按则正常执行） */}
       {!disabled && actions.length > 0 && (
         <div
-          className="md:hidden absolute inset-y-0 right-0 flex items-center justify-end gap-1 pr-2.5"
+          className="md:hidden absolute inset-y-0 right-0 flex items-center justify-end gap-1 pr-2"
           style={{ width: revealWidth }}
           aria-hidden={!isOpen}
-          onTouchStart={(e) => e.stopPropagation()}
-          onTouchMove={(e) => e.stopPropagation()}
-          onTouchEnd={(e) => e.stopPropagation()}
         >
           {actions.map((action, idx) => (
             <SwipePill
@@ -330,10 +330,6 @@ export const SwipeRow: React.FC<SwipeRowProps> = ({
       <motion.div
         style={{ x }}
         className={`relative z-10 flex items-center bg-paper-sidebar will-change-transform ${roundedClass}`}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
-        onTouchCancel={handleTouchEnd}
         onClickCapture={handleForegroundClickCapture}
       >
         <div className="flex-1 min-w-0">{children}</div>
