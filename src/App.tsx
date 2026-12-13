@@ -1239,7 +1239,7 @@ export default function App() {
       >
         <motion.div
           style={{ x: drawerX, width: drawerWidth }}
-          className="h-full bg-paper-sidebar will-change-transform shadow-[14px_0_36px_rgba(0,0,0,0.18)]"
+          className="h-full bg-paper-sidebar will-change-transform"
           onClick={(e) => e.stopPropagation()}
         >
           <Sidebar
