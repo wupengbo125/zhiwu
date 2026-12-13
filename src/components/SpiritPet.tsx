@@ -330,7 +330,7 @@ function buildRoute(
   const leftDist = fromX + toX;
   const rightDist = vw - petSize - fromX + (vw - petSize - toX);
   const wallSide: 'left' | 'right' = leftDist <= rightDist ? 'left' : 'right';
-  const edgeX = wallSide === 'left' ? 4 : Math.max(4, vw - petSize - 4);
+  const edgeX = wallSide === 'left' ? -8 : vw - petSize + 8;
 
   const segments: MoveSegment[] = [];
 
@@ -621,14 +621,18 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
         s.y = nextY;
 
         if (curSeg.mode === 'climb') {
-          // Cling adorably to the screen edge while climbing up or sliding down
-          s.facing = curSeg.wallSide === 'left' ? 1 : -1;
+          // 90-degree vertical wall climb: paws pressed flat against screen border, head up/down
           const goingUp = curSeg.toY < curSeg.fromY;
-          const wallTilt = curSeg.wallSide === 'left' ? (goingUp ? -28 : 24) : goingUp ? 28 : -24;
-          s.tilt = wallTilt + Math.sin(s.timer * 8) * 3;
+          if (curSeg.wallSide === 'left') {
+            s.facing = goingUp ? -1 : 1;
+            s.tilt = (goingUp ? -90 : 90) + Math.sin(s.timer * 10) * 3;
+          } else {
+            s.facing = goingUp ? 1 : -1;
+            s.tilt = (goingUp ? -90 : 90) + Math.sin(s.timer * 10) * 3;
+          }
           row = 0;
-          shadowScale = 0.45;
-          shadowOpacity = 0.08;
+          shadowScale = 0;
+          shadowOpacity = 0;
         } else if (curSeg.mode === 'walk') {
           if (Math.abs(dx) > 0.15) s.facing = dx >= 0 ? 1 : -1;
           s.tilt = Math.sin(s.timer * 9) * 2.2;
