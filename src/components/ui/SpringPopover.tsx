@@ -115,7 +115,7 @@ export const SpringPopover: React.FC<SpringPopoverProps> = ({
               transformOrigin: `${originX} ${originY}`,
             }}
             onClick={(e) => e.stopPropagation()}
-            className="rounded-[22px] bg-paper-surface border border-paper-border shadow-[0_12px_36px_rgba(0,0,0,0.14),0_2px_8px_rgba(0,0,0,0.06)] overflow-hidden"
+            className="rounded-[22px] bg-paper-surface ring-[0.5px] ring-black/15 dark:ring-white/15 shadow-[0_10px_28px_-8px_rgba(0,0,0,0.09)] overflow-hidden"
           >
             {children}
           </motion.div>
