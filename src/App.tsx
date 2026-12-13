@@ -683,9 +683,9 @@ export default function App() {
           className="fixed inset-0 z-50 md:hidden flex"
           onClick={() => setMobileDrawerOpen(false)}
         >
-          <div className="fixed inset-0 bg-black/40 transition-opacity" />
+          <div className="fixed inset-0 bg-black/30 backdrop-blur-[1px] transition-opacity" />
           <div
-            className="relative z-10 w-[82vw] max-w-[320px] h-full shadow-2xl"
+            className="relative z-10 w-[85vw] max-w-[340px] h-full rounded-r-[28px] overflow-hidden shadow-[12px_0_40px_rgba(0,0,0,0.14)]"
             onClick={(e) => e.stopPropagation()}
           >
             <Sidebar
