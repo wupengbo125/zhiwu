@@ -26,6 +26,26 @@ export interface GitHubConfig {
   token: string;
 }
 
+export interface WorkspaceMeta {
+  version: 1;
+  /** Explicit folder ordering across sibling groups (full repo-relative folder paths) */
+  folderOrder: string[];
+  /** Pinned folders (shown at top of their sibling level) */
+  pinnedFolders: string[];
+  /** Starred/pinned notes (synced via .zhiwu.json so never lost across devices) */
+  pinnedNotes: string[];
+  /** Custom empty folders (Git doesn't track empty directories) */
+  emptyFolders: string[];
+  /** Last modified timestamp (ms) */
+  updatedAt: number;
+}
+
+export interface WorkspaceMetaRecord {
+  meta: WorkspaceMeta;
+  sha?: string;
+  dirty: boolean;
+}
+
 export interface SyncMeta {
   lastSyncedAt?: number;
   lastTreeSha?: string;
@@ -37,6 +57,7 @@ export interface SyncSummary {
   deleted: number;
   conflicts: number;
   unchanged: number;
+  metaUpdated?: boolean;
   timestamp: number;
 }
 

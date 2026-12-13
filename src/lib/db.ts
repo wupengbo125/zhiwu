@@ -1,4 +1,4 @@
-import type { NoteRecord, SyncMeta } from '../types';
+import type { NoteRecord, SyncMeta, WorkspaceMetaRecord } from '../types';
 
 const DB_NAME = 'zhiwu-notes-db';
 const DB_VERSION = 1;
@@ -95,6 +95,29 @@ export async function saveSyncMeta(meta: SyncMeta): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(META_STORE, 'readwrite');
     tx.objectStore(META_STORE).put({ key: 'sync', value: meta });
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function getWorkspaceMetaRecord(): Promise<WorkspaceMetaRecord | null> {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(META_STORE, 'readonly');
+    const req = tx.objectStore(META_STORE).get('workspace');
+    req.onsuccess = () => {
+      const row = req.result as { key: string; value: WorkspaceMetaRecord } | undefined;
+      resolve(row?.value ?? null);
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function saveWorkspaceMetaRecord(record: WorkspaceMetaRecord): Promise<void> {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(META_STORE, 'readwrite');
+    tx.objectStore(META_STORE).put({ key: 'workspace', value: record });
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });

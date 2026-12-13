@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { GitHubConfig, NoteRecord } from './types';
+import { animate, motion, useMotionValue, useTransform } from 'framer-motion';
+import type { GitHubConfig, NoteRecord, WorkspaceMeta } from './types';
 import {
   clearAllNotes,
   getAllNotes,
   getSyncMeta,
+  getWorkspaceMetaRecord,
   removeNoteRecord,
   saveNote,
+  saveWorkspaceMetaRecord,
 } from './lib/db';
 import { syncWithGitHub } from './lib/sync';
 import {
@@ -38,6 +41,8 @@ const PINNED_KEY = 'zhiwu_pinned_paths_v1';
 const LAST_OPEN_KEY = 'zhiwu_last_open_path_v1';
 const SPIRIT_KEY = 'zhiwu_spirit_v1';
 const FOLDERS_KEY = 'zhiwu_folders_v1';
+const FOLDER_ORDER_KEY = 'zhiwu_folder_order_v1';
+const PINNED_FOLDERS_KEY = 'zhiwu_pinned_folders_v1';
 const DEFAULT_FOLDER = 'one';
 
 const WELCOME_NOTE: NoteRecord = {
@@ -123,6 +128,17 @@ function loadPinned(): Set<string> {
   }
 }
 
+function loadStringArray(key: string): string[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 function getFolderOfPath(path: string | null): string | null {
   if (!path || !path.includes('/')) return null;
   return path.split('/').slice(0, -1).join('/');
@@ -135,55 +151,161 @@ export default function App() {
   const [activeFolder, setActiveFolder] = useState<string | null>(DEFAULT_FOLDER);
   const [mode, setMode] = useState<EditorMode>('read');
 
-  // Layer 2: Full-screen mobile directory overlay (slides in from left, swipe left to dismiss back to Layer 1)
+  const [folderOrder, setFolderOrder] = useState<string[]>(() => loadStringArray(FOLDER_ORDER_KEY));
+  const [pinnedFolders, setPinnedFolders] = useState<string[]>(() =>
+    loadStringArray(PINNED_FOLDERS_KEY)
+  );
+
+  // Layer 2: Permanently-mounted 1:1 interactive Framer Motion spring drawer
+  const [drawerWidth, setDrawerWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 390
+  );
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
-  const [drawerDragX, setDrawerDragX] = useState(0);
-  const [drawerDragging, setDrawerDragging] = useState(false);
-  const drawerTouchRef = useRef<{ x: number; y: number; time: number; locked: 'h' | 'v' | null } | null>(null);
+  const drawerX = useMotionValue(-(typeof window !== 'undefined' ? window.innerWidth : 390));
+  const drawerBackdropBg = useTransform(
+    drawerX,
+    [-drawerWidth, 0],
+    ['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0.24)']
+  );
 
-  const handleDrawerTouchStart = (e: React.TouchEvent) => {
-    if (settingsOpen) return;
+  useEffect(() => {
+    const onResize = () => {
+      const w = window.innerWidth;
+      setDrawerWidth(w);
+      if (!mobileDrawerOpen) {
+        drawerX.set(-w);
+      }
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [mobileDrawerOpen, drawerX]);
+
+  const openMobileDrawer = useCallback(
+    (velocity = 0) => {
+      setMobileDrawerOpen(true);
+      animate(drawerX, 0, {
+        type: 'spring',
+        stiffness: 360,
+        damping: 30,
+        mass: 0.85,
+        velocity,
+      });
+    },
+    [drawerX]
+  );
+
+  const closeMobileDrawer = useCallback(
+    (velocity = 0) => {
+      closeMobileDrawer();
+      animate(drawerX, -drawerWidth, {
+        type: 'spring',
+        stiffness: 400,
+        damping: 34,
+        mass: 0.82,
+        velocity,
+      });
+    },
+    [drawerX, drawerWidth]
+  );
+
+  // Unified 1:1 interactive touch gesture for BOTH pulling open (right-swipe on note) & pushing closed (left-swipe on drawer)
+  const edgeGestureRef = useRef<{
+    dir: 'open' | 'close';
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastTime: number;
+    vx: number;
+    locked: 'none' | 'h' | 'v';
+  } | null>(null);
+
+  const handleRootTouchStart = (e: React.TouchEvent) => {
+    if (window.innerWidth >= 768 || settingsOpen || paletteOpen) return;
     const t = e.touches[0];
-    drawerTouchRef.current = { x: t.clientX, y: t.clientY, time: Date.now(), locked: null };
-  };
-
-  const handleDrawerTouchMove = (e: React.TouchEvent) => {
-    const start = drawerTouchRef.current;
-    if (!start || settingsOpen) return;
-    const t = e.touches[0];
-    const dx = t.clientX - start.x;
-    const dy = t.clientY - start.y;
-
-    if (!start.locked) {
-      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-      start.locked = Math.abs(dx) > Math.abs(dy) * 1.15 && dx < 0 ? 'h' : 'v';
-    }
-    if (start.locked === 'h') {
-      setDrawerDragging(true);
-      setDrawerDragX(Math.min(0, dx));
-    }
-  };
-
-  const handleDrawerTouchEnd = () => {
-    const start = drawerTouchRef.current;
-    drawerTouchRef.current = null;
-    if (!start || start.locked !== 'h') {
-      setDrawerDragging(false);
-      setDrawerDragX(0);
-      return;
-    }
-    const elapsed = Math.max(1, Date.now() - start.time);
-    const velocity = Math.abs(drawerDragX) / elapsed;
-    const shouldClose = drawerDragX < -80 || (drawerDragX < -36 && velocity > 0.42);
-    setDrawerDragging(false);
-    if (shouldClose) {
-      setDrawerDragX(-window.innerWidth);
-      window.setTimeout(() => {
-        setMobileDrawerOpen(false);
-        setDrawerDragX(0);
-      }, 200);
+    if (!mobileDrawerOpen) {
+      if (mode === 'write') return;
+      edgeGestureRef.current = {
+        dir: 'open',
+        startX: t.clientX,
+        startY: t.clientY,
+        lastX: t.clientX,
+        lastTime: performance.now(),
+        vx: 0,
+        locked: 'none',
+      };
     } else {
-      setDrawerDragX(0);
+      edgeGestureRef.current = {
+        dir: 'close',
+        startX: t.clientX,
+        startY: t.clientY,
+        lastX: t.clientX,
+        lastTime: performance.now(),
+        vx: 0,
+        locked: 'none',
+      };
+    }
+  };
+
+  const handleRootTouchMove = (e: React.TouchEvent) => {
+    const g = edgeGestureRef.current;
+    if (!g || settingsOpen || paletteOpen) return;
+    const t = e.touches[0];
+    const dx = t.clientX - g.startX;
+    const dy = t.clientY - g.startY;
+
+    if (g.locked === 'none') {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      const isHoriz = Math.abs(dx) > Math.abs(dy) * 1.15;
+      if (!isHoriz) {
+        g.locked = 'v';
+        return;
+      }
+      if (g.dir === 'open' && dx <= 0) {
+        g.locked = 'v';
+        return;
+      }
+      if (g.dir === 'close' && dx >= 0) {
+        g.locked = 'v';
+        return;
+      }
+      g.locked = 'h';
+      drawerX.stop();
+    }
+
+    if (g.locked !== 'h') return;
+    const now = performance.now();
+    const dt = Math.max(1, now - g.lastTime);
+    g.vx = ((t.clientX - g.lastX) / dt) * 1000;
+    g.lastX = t.clientX;
+    g.lastTime = now;
+
+    if (g.dir === 'open') {
+      const next = Math.min(0, Math.max(-drawerWidth, -drawerWidth + dx));
+      drawerX.set(next);
+    } else {
+      const next = Math.min(0, Math.max(-drawerWidth, dx));
+      drawerX.set(next);
+    }
+  };
+
+  const handleRootTouchEnd = () => {
+    const g = edgeGestureRef.current;
+    edgeGestureRef.current = null;
+    if (!g || g.locked !== 'h') return;
+
+    const cur = drawerX.get();
+    if (g.dir === 'open') {
+      if (cur > -drawerWidth * 0.72 || g.vx > 340) {
+        openMobileDrawer(g.vx);
+      } else {
+        closeMobileDrawer(g.vx);
+      }
+    } else {
+      if (cur < -drawerWidth * 0.24 || g.vx < -340) {
+        closeMobileDrawer(g.vx);
+      } else {
+        openMobileDrawer(g.vx);
+      }
     }
   };
 
@@ -263,6 +385,14 @@ export default function App() {
   }, [customFolders]);
 
   useEffect(() => {
+    localStorage.setItem(FOLDER_ORDER_KEY, JSON.stringify(folderOrder));
+  }, [folderOrder]);
+
+  useEffect(() => {
+    localStorage.setItem(PINNED_FOLDERS_KEY, JSON.stringify(pinnedFolders));
+  }, [pinnedFolders]);
+
+  useEffect(() => {
     const handler = (e: Event) => {
       e.preventDefault();
       setInstallPrompt(e as BeforeInstallPromptEvent);
@@ -283,10 +413,25 @@ export default function App() {
   }, []);
 
   const reloadFromDB = useCallback(async (preferredPath?: string | null) => {
-    const all = await getAllNotes();
-    const meta = await getSyncMeta();
+    const [all, meta, wsRecord] = await Promise.all([
+      getAllNotes(),
+      getSyncMeta(),
+      getWorkspaceMetaRecord(),
+    ]);
     setNotes(all);
     setLastSyncedAt(meta.lastSyncedAt);
+
+    if (wsRecord?.meta) {
+      const m = wsRecord.meta;
+      setFolderOrder(m.folderOrder);
+      setPinnedFolders(m.pinnedFolders);
+      setPinnedPaths(new Set(m.pinnedNotes));
+      localStorage.setItem(PINNED_KEY, JSON.stringify(m.pinnedNotes));
+      const mergedFolders = m.emptyFolders.includes(DEFAULT_FOLDER)
+        ? m.emptyFolders
+        : [DEFAULT_FOLDER, ...m.emptyFolders];
+      setCustomFolders(mergedFolders);
+    }
 
     const visible = all
       .filter((n) => n.status !== 'deleted')
@@ -376,7 +521,7 @@ export default function App() {
         else showToast('已保存在本地');
       } else if (e.key === 'Escape') {
         setSettingsOpen(false);
-        setMobileDrawerOpen(false);
+        closeMobileDrawer();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -390,6 +535,27 @@ export default function App() {
       runSync(config, true);
     }, 4500);
   }, [config, runSync]);
+
+  const persistWorkspaceMeta = useCallback(
+    async (patch: Partial<Omit<WorkspaceMeta, 'version' | 'updatedAt'>>) => {
+      const prevRecord = await getWorkspaceMetaRecord();
+      const nextMeta: WorkspaceMeta = {
+        version: 1,
+        folderOrder: patch.folderOrder ?? folderOrder,
+        pinnedFolders: patch.pinnedFolders ?? pinnedFolders,
+        pinnedNotes: patch.pinnedNotes ?? [...pinnedPaths],
+        emptyFolders: patch.emptyFolders ?? customFolders,
+        updatedAt: Date.now(),
+      };
+      await saveWorkspaceMetaRecord({
+        meta: nextMeta,
+        sha: prevRecord?.sha,
+        dirty: true,
+      });
+      scheduleAutoSync();
+    },
+    [folderOrder, pinnedFolders, pinnedPaths, customFolders, scheduleAutoSync]
+  );
 
   const handleRenameNote = useCallback(
     async (oldPath: string, newPath: string, silent = false) => {
@@ -469,7 +635,7 @@ export default function App() {
     setActivePath(path);
     setActiveFolder(getFolderOfPath(path) || DEFAULT_FOLDER);
     localStorage.setItem(LAST_OPEN_KEY, path);
-    setMobileDrawerOpen(false);
+    closeMobileDrawer();
     if (window.innerWidth < 768) {
       setMode('read');
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
@@ -504,7 +670,7 @@ export default function App() {
     setActiveFolder(getFolderOfPath(candidate) || DEFAULT_FOLDER);
     localStorage.setItem(LAST_OPEN_KEY, candidate);
     setMode('write');
-    setMobileDrawerOpen(false);
+    closeMobileDrawer();
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     scheduleAutoSync();
   };
@@ -525,9 +691,44 @@ export default function App() {
   const handleCreateFolder = (folderPath: string) => {
     const cleaned = folderPath.trim().replace(/^\/+|\/+$/g, '');
     if (!cleaned) return;
-    setCustomFolders((prev) => (prev.includes(cleaned) ? prev : [...prev, cleaned]));
+    const nextFolders = customFolders.includes(cleaned)
+      ? customFolders
+      : [...customFolders, cleaned];
+    setCustomFolders(nextFolders);
     setActiveFolder(cleaned);
+    void persistWorkspaceMeta({ emptyFolders: nextFolders });
     showToast(`已创建目录「${cleaned}」`);
+  };
+
+  const handleTogglePinFolder = (folderPath: string) => {
+    const isPinned = pinnedFolders.includes(folderPath);
+    const nextPinned = isPinned
+      ? pinnedFolders.filter((p) => p !== folderPath)
+      : [folderPath, ...pinnedFolders];
+    setPinnedFolders(nextPinned);
+    void persistWorkspaceMeta({ pinnedFolders: nextPinned });
+    showToast(isPinned ? '已取消目录置顶' : `已置顶「${folderPath.split('/').pop()}」`);
+  };
+
+  const handleReorderFolder = (
+    folderPath: string,
+    direction: 'up' | 'down',
+    siblingPaths: string[]
+  ) => {
+    const idx = siblingPaths.indexOf(folderPath);
+    if (idx < 0) return;
+    const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (swapIdx < 0 || swapIdx >= siblingPaths.length) return;
+
+    const nextSiblings = [...siblingPaths];
+    [nextSiblings[idx], nextSiblings[swapIdx]] = [nextSiblings[swapIdx], nextSiblings[idx]];
+
+    // Preserve order of non-sibling folders while placing updated siblings in exact new sequence
+    const siblingSet = new Set(siblingPaths);
+    const preserved = folderOrder.filter((p) => !siblingSet.has(p));
+    const nextOrder = [...preserved, ...nextSiblings];
+    setFolderOrder(nextOrder);
+    void persistWorkspaceMeta({ folderOrder: nextOrder });
   };
 
   const handleMoveNote = async (oldPath: string, targetFolder: string) => {
@@ -595,12 +796,27 @@ export default function App() {
       }
     }
 
-    setCustomFolders((prev) =>
-      prev.filter((f) => f !== cleaned && !f.startsWith(`${cleaned}/`))
+    const nextCustomFolders = customFolders.filter(
+      (f) => f !== cleaned && !f.startsWith(`${cleaned}/`)
     );
+    const nextFolderOrder = folderOrder.filter(
+      (f) => f !== cleaned && !f.startsWith(`${cleaned}/`)
+    );
+    const nextPinnedFolders = pinnedFolders.filter(
+      (f) => f !== cleaned && !f.startsWith(`${cleaned}/`)
+    );
+    setCustomFolders(nextCustomFolders);
+    setFolderOrder(nextFolderOrder);
+    setPinnedFolders(nextPinnedFolders);
     if (activeFolder && (activeFolder === cleaned || activeFolder.startsWith(`${cleaned}/`))) {
       setActiveFolder(DEFAULT_FOLDER);
     }
+    await persistWorkspaceMeta({
+      emptyFolders: nextCustomFolders,
+      folderOrder: nextFolderOrder,
+      pinnedFolders: nextPinnedFolders,
+      pinnedNotes: [...nextPinned],
+    });
 
     if (affected.length > 0) {
       setPinnedPaths(nextPinned);
@@ -667,6 +883,7 @@ export default function App() {
     }
     setPinnedPaths(next);
     localStorage.setItem(PINNED_KEY, JSON.stringify([...next]));
+    void persistWorkspaceMeta({ pinnedNotes: [...next] });
   };
 
   const handleResolveConflict = async (
@@ -782,7 +999,13 @@ export default function App() {
   const spiritSceneKey = `${mobileDrawerOpen ? 'drawer' : 'note'}:${settingsOpen ? 'modal' : 'main'}:${mode}`;
 
   return (
-    <div className="min-h-[100dvh] md:h-[100dvh] md:overflow-hidden flex w-full zhiwu-backdrop text-paper-ink">
+    <div
+      className="min-h-[100dvh] md:h-[100dvh] md:overflow-hidden flex w-full zhiwu-backdrop text-paper-ink"
+      onTouchStart={handleRootTouchStart}
+      onTouchMove={handleRootTouchMove}
+      onTouchEnd={handleRootTouchEnd}
+      onTouchCancel={handleRootTouchEnd}
+    >
       {/* ====================================================================
           DESKTOP SIDEBAR
           ==================================================================== */}
@@ -791,6 +1014,8 @@ export default function App() {
           <Sidebar
             notes={notes}
             customFolders={customFolders}
+            folderOrder={folderOrder}
+            pinnedFolders={pinnedFolders}
             activePath={activePath}
             activeFolder={activeFolder}
             pinnedPaths={pinnedPaths}
@@ -804,6 +1029,9 @@ export default function App() {
             onCreateNote={handleCreateNote}
             onCreateFolder={handleCreateFolder}
             onDeleteFolder={handleDeleteFolder}
+            onTogglePinFolder={handleTogglePinFolder}
+            onReorderFolder={handleReorderFolder}
+            onTogglePinNote={handleTogglePin}
             onDeleteNote={handleDeleteNote}
             onMoveNote={handleMoveNote}
             onOpenCommandPalette={() => setPaletteOpen(true)}
@@ -814,58 +1042,54 @@ export default function App() {
       )}
 
       {/* ====================================================================
-          MOBILE LEFT SLIDE-OUT DIRECTORY DRAWER (右滑屏幕或点左上角唤出)
+          MOBILE LEFT SLIDE-OUT DIRECTORY DRAWER (常驻挂载 + Framer Motion 1:1 物理跟手弹簧)
           ==================================================================== */}
-      {mobileDrawerOpen && (
-        <div
-          className="fixed inset-0 z-40 md:hidden overflow-hidden bg-transparent"
-          onTouchStart={handleDrawerTouchStart}
-          onTouchMove={handleDrawerTouchMove}
-          onTouchEnd={handleDrawerTouchEnd}
+      <motion.div
+        style={{ backgroundColor: drawerBackdropBg }}
+        className={`fixed inset-0 z-40 md:hidden overflow-hidden ${
+          mobileDrawerOpen ? 'pointer-events-auto' : 'pointer-events-none'
+        }`}
+        aria-hidden={!mobileDrawerOpen}
+      >
+        <motion.div
+          style={{ x: drawerX }}
+          className="w-full h-full bg-paper-sidebar will-change-transform shadow-[14px_0_36px_rgba(0,0,0,0.16)]"
         >
-          <div
-            className={`w-full h-full bg-paper-sidebar will-change-transform ${
-              drawerDragX === 0 && !drawerDragging ? 'zhiwu-layer-drawer-enter' : ''
-            }`}
-            style={{
-              transform: drawerDragX !== 0 ? `translate3d(${drawerDragX}px, 0, 0)` : undefined,
-              transition: drawerDragging
-                ? 'none'
-                : 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)',
-              boxShadow: drawerDragX < 0 ? '14px 0 36px rgba(0, 0, 0, 0.18)' : undefined,
+          <Sidebar
+            notes={notes}
+            customFolders={customFolders}
+            folderOrder={folderOrder}
+            pinnedFolders={pinnedFolders}
+            activePath={activePath}
+            activeFolder={activeFolder}
+            pinnedPaths={pinnedPaths}
+            config={config}
+            isSyncing={isSyncing}
+            syncStatusText={syncStatusText}
+            lastSyncedAt={lastSyncedAt}
+            isOnline={isOnline}
+            onSelectNote={handleSelectNote}
+            onSelectFolder={setActiveFolder}
+            onCreateNote={handleCreateNote}
+            onCreateFolder={handleCreateFolder}
+            onDeleteFolder={handleDeleteFolder}
+            onTogglePinFolder={handleTogglePinFolder}
+            onReorderFolder={handleReorderFolder}
+            onTogglePinNote={handleTogglePin}
+            onDeleteNote={handleDeleteNote}
+            onMoveNote={handleMoveNote}
+            onOpenCommandPalette={() => {
+              closeMobileDrawer();
+              setPaletteOpen(true);
             }}
-          >
-            <Sidebar
-              notes={notes}
-              customFolders={customFolders}
-              activePath={activePath}
-              activeFolder={activeFolder}
-              pinnedPaths={pinnedPaths}
-              config={config}
-              isSyncing={isSyncing}
-              syncStatusText={syncStatusText}
-              lastSyncedAt={lastSyncedAt}
-              isOnline={isOnline}
-              onSelectNote={handleSelectNote}
-              onSelectFolder={setActiveFolder}
-              onCreateNote={handleCreateNote}
-              onCreateFolder={handleCreateFolder}
-              onDeleteFolder={handleDeleteFolder}
-              onDeleteNote={handleDeleteNote}
-              onMoveNote={handleMoveNote}
-              onOpenCommandPalette={() => {
-                setMobileDrawerOpen(false);
-                setPaletteOpen(true);
-              }}
-              onSync={() => runSync(undefined, false)}
-              onOpenSettings={() => {
-                // Keep Layer 2 (Directory) completely still underneath Layer 3 (Settings BottomSheet)
-                setSettingsOpen(true);
-              }}
-            />
-          </div>
-        </div>
-      )}
+            onSync={() => runSync(undefined, false)}
+            onOpenSettings={() => {
+              // Keep Layer 2 (Directory) completely still underneath Layer 3 (Settings BottomSheet)
+              setSettingsOpen(true);
+            }}
+          />
+        </motion.div>
+      </motion.div>
 
       {/* ====================================================================
           MAIN PAPER EDITOR (Always open on a note, zero bottom Dock)
@@ -888,7 +1112,7 @@ export default function App() {
         onRenameNote={handleRenameNote}
         onDeleteNote={handleDeleteNote}
         onResolveConflict={handleResolveConflict}
-        onOpenDrawer={() => setMobileDrawerOpen(true)}
+        onOpenDrawer={() => openMobileDrawer()}
         onSync={() => runSync(undefined, false)}
         onToast={showToast}
       />

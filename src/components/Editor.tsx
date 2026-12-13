@@ -117,7 +117,6 @@ export const Editor: React.FC<EditorProps> = ({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
-  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const [isRenaming, setIsRenaming] = useState(false);
   const [draftPath, setDraftPath] = useState('');
@@ -195,36 +194,6 @@ export const Editor: React.FC<EditorProps> = ({
   );
 
   // Swipe right anywhere on screen to open Left Directory Drawer (ignoring code blocks/tables)
-  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (window.innerWidth >= 768) return;
-    const target = e.target as HTMLElement | null;
-    if (target?.closest('pre, table, input, textarea')) {
-      // Still allow left-edge swipe when editing
-      const t = e.touches[0];
-      if (!t || t.clientX > 36) {
-        swipeStartRef.current = null;
-        return;
-      }
-    }
-    const touch = e.touches[0];
-    if (touch) {
-      swipeStartRef.current = { x: touch.clientX, y: touch.clientY };
-    }
-  };
-
-  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (!swipeStartRef.current) return;
-    const touch = e.changedTouches[0];
-    if (touch) {
-      const dx = touch.clientX - swipeStartRef.current.x;
-      const dy = touch.clientY - swipeStartRef.current.y;
-      if (dx >= 64 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-        onOpenDrawer();
-      }
-    }
-    swipeStartRef.current = null;
-  };
-
   const updateBody = (nextBody: string) => {
     if (!note) return;
     onChangeContent(note.path, joinTitleAndBody(parsedTitle, nextBody));
@@ -458,8 +427,6 @@ export const Editor: React.FC<EditorProps> = ({
     return (
       <div
         className="flex-1 flex flex-col min-h-[100dvh] md:h-full min-w-0"
-        onTouchStart={handleTouchStart}
-        onTouchEnd={handleTouchEnd}
       >
         <header className="md:hidden fixed top-0 left-0 right-0 z-30 zhiwu-mobile-header">
           <div className="px-3 pb-2 flex items-center justify-between min-h-[44px]">
@@ -504,8 +471,6 @@ export const Editor: React.FC<EditorProps> = ({
   return (
     <div
       className="flex-1 flex flex-col min-h-[100dvh] md:h-full min-w-0"
-      onTouchStart={handleTouchStart}
-      onTouchEnd={handleTouchEnd}
     >
       {/* ====================================================================
           MOBILE TOP BAR (100% Solid Opaque — Zero Bottom Dock!)

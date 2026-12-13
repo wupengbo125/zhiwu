@@ -1,5 +1,12 @@
-import type { GitHubConfig, NoteRecord, SyncSummary } from '../types';
-import { getAllNotes, removeNoteRecord, saveNote, saveSyncMeta } from './db';
+import type { GitHubConfig, NoteRecord, SyncSummary, WorkspaceMeta } from '../types';
+import {
+  getAllNotes,
+  getWorkspaceMetaRecord,
+  removeNoteRecord,
+  saveNote,
+  saveSyncMeta,
+  saveWorkspaceMetaRecord,
+} from './db';
 import {
   deleteFileFromGitHub,
   fetchBlobContent,
@@ -10,6 +17,7 @@ import {
 } from './github';
 
 const SUPPORTED_EXT = /\.(md|markdown|txt)$/i;
+export const WORKSPACE_META_PATH = '.zhiwu.json';
 
 export function isNoteFile(path: string): boolean {
   if (path.startsWith('.')) return false;
@@ -17,11 +25,28 @@ export function isNoteFile(path: string): boolean {
   return SUPPORTED_EXT.test(path);
 }
 
+export function normalizeWorkspaceMeta(raw: unknown): WorkspaceMeta {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const toStrArray = (v: unknown): string[] =>
+    Array.isArray(v)
+      ? [...new Set(v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0))]
+      : [];
+
+  return {
+    version: 1,
+    folderOrder: toStrArray(obj.folderOrder),
+    pinnedFolders: toStrArray(obj.pinnedFolders),
+    pinnedNotes: toStrArray(obj.pinnedNotes),
+    emptyFolders: toStrArray(obj.emptyFolders),
+    updatedAt: typeof obj.updatedAt === 'number' ? obj.updatedAt : Date.now(),
+  };
+}
+
 /**
  * Local-First incremental sync:
- * 1. Push local changes (new / modified / deleted) to GitHub first.
+ * 1. Push local changes (new / modified / deleted notes + .zhiwu.json workspace meta) to GitHub first.
  *    If 409 Conflict occurs, preserve both versions so nothing is ever lost.
- * 2. Pull the latest Git tree from GitHub and ONLY download blobs whose SHA changed.
+ * 2. Pull the latest Git tree from GitHub and ONLY download blobs whose SHA changed (including .zhiwu.json).
  * 3. Remove local notes that were deleted on GitHub (if untouched locally).
  */
 export async function syncWithGitHub(
@@ -34,6 +59,7 @@ export async function syncWithGitHub(
     deleted: 0,
     conflicts: 0,
     unchanged: 0,
+    metaUpdated: false,
     timestamp: Date.now(),
   };
 
@@ -102,11 +128,71 @@ export async function syncWithGitHub(
     }
   }
 
+  // Step 1b: Push local .zhiwu.json metadata (folder order, pinned folders/notes, empty folders) if dirty
+  let localMetaRecord = await getWorkspaceMetaRecord();
+  if (localMetaRecord?.dirty) {
+    onProgress?.('同步目录配置...');
+    const serialized = JSON.stringify(localMetaRecord.meta, null, 2) + '\n';
+    try {
+      const res = await putFileToGitHub(
+        config,
+        WORKSPACE_META_PATH,
+        serialized,
+        localMetaRecord.sha
+      );
+      localMetaRecord = { meta: localMetaRecord.meta, sha: res.sha, dirty: false };
+      await saveWorkspaceMetaRecord(localMetaRecord);
+      summary.pushed++;
+    } catch (err) {
+      if (err instanceof GitHubError && (err.status === 409 || err.status === 422)) {
+        // Resolve .zhiwu.json conflict cleanly by fetching latest remote SHA and keeping newer timestamp
+        try {
+          const remote = await fetchFileByPath(config, WORKSPACE_META_PATH);
+          const remoteMeta = normalizeWorkspaceMeta(JSON.parse(remote.content));
+          const winner =
+            localMetaRecord.meta.updatedAt >= remoteMeta.updatedAt
+              ? localMetaRecord.meta
+              : remoteMeta;
+          const res = await putFileToGitHub(
+            config,
+            WORKSPACE_META_PATH,
+            JSON.stringify(winner, null, 2) + '\n',
+            remote.sha
+          );
+          localMetaRecord = { meta: winner, sha: res.sha, dirty: false };
+          await saveWorkspaceMetaRecord(localMetaRecord);
+          summary.metaUpdated = true;
+        } catch {
+          // Non-fatal: keep dirty so next sync retries
+        }
+      }
+    }
+  }
+
   // Step 2: Fetch latest remote tree and diff by SHA
   onProgress?.('检查云端更新...');
   const treeRes = await fetchRepoTree(config);
   const remoteBlobs = treeRes.tree.filter((item) => item.type === 'blob' && isNoteFile(item.path));
   const remotePaths = new Set(remoteBlobs.map((b) => b.path));
+
+  // Step 2b: Pull .zhiwu.json if it exists remotely and differs from our last synced SHA
+  const remoteMetaBlob = treeRes.tree.find(
+    (item) => item.type === 'blob' && item.path === WORKSPACE_META_PATH
+  );
+  if (remoteMetaBlob && remoteMetaBlob.sha !== localMetaRecord?.sha) {
+    try {
+      const rawContent = await fetchBlobContent(config, remoteMetaBlob.sha);
+      const parsed = normalizeWorkspaceMeta(JSON.parse(rawContent));
+      await saveWorkspaceMetaRecord({
+        meta: parsed,
+        sha: remoteMetaBlob.sha,
+        dirty: false,
+      });
+      summary.metaUpdated = true;
+    } catch {
+      // Ignore malformed .zhiwu.json without breaking note sync
+    }
+  }
 
   // Download only changed or newly added files
   const toDownload = remoteBlobs.filter((blob) => {
