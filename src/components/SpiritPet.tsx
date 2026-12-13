@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { getSpiritOption, type SpiritKey } from '../lib/spirits';
+import { getSpiritOption, type SpiritKey, type SpiritOption } from '../lib/spirits';
 
 interface SpiritSpriteProps {
   spirit: SpiritKey;
@@ -38,17 +38,30 @@ interface FloatingSpiritProps {
   visible: boolean;
   /** Changes whenever route/screen changes so the spirit finds a fresh perch */
   sceneKey: string;
-  /** Calmer rhythm while reading or typing in a note */
+  /** Slightly calmer rhythm while actively typing */
   quietMode?: boolean;
 }
 
-type PerchKind = 'dock' | 'fab' | 'toolbar' | 'btn' | 'bar' | 'card' | 'corner';
+type PerchKind = 'dock' | 'fab' | 'toolbar' | 'btn' | 'bar' | 'card' | 'frame';
+
+/**
+ * Built-in screen frame spots so ground climbers (cats/foxes/deer) can freely
+ * stroll along the bottom floor and climb straight up the phone's left/right borders
+ * onto the top ledge — WITHOUT needing the user to open any sidebar or settings!
+ */
+type FrameSpotId =
+  | 'floor-left'
+  | 'floor-right'
+  | 'top-left'
+  | 'top-right'
+  | 'wall-left-mid'
+  | 'wall-right-mid';
 
 interface PerchCandidate {
   kind: PerchKind;
   el: HTMLElement | null;
   ratio: number;
-  cornerIndex?: number;
+  frameSpot?: FrameSpotId;
   x: number;
   y: number;
   weight: number;
@@ -69,36 +82,66 @@ interface MoveSegment {
 }
 
 const PERCH_WEIGHT: Record<PerchKind, number> = {
-  dock: 5,
-  fab: 4,
-  toolbar: 4.5,
-  btn: 3,
-  bar: 2.5,
-  card: 1.8,
-  corner: 1.4,
+  dock: 4.2,
+  fab: 3.6,
+  toolbar: 3.2,
+  btn: 2.8,
+  bar: 2.4,
+  card: 2.0,
+  frame: 3.6, // High enough that frame borders/top ledge are always actively explored
 };
 
-function computeCornerCoords(
-  cornerIndex: number,
+function getHeaderBottomY(): number {
+  const headers = Array.from(document.querySelectorAll<HTMLElement>('header'));
+  let maxBottom = 56;
+  for (const h of headers) {
+    const r = h.getBoundingClientRect();
+    if (r.width > 120 && r.height > 24 && r.top >= -4 && r.bottom <= 120) {
+      maxBottom = Math.max(maxBottom, r.bottom);
+    }
+  }
+  return maxBottom;
+}
+
+function getFloorY(petSize: number): number {
+  const vh = window.innerHeight;
+  // If an editor toolbar or dock sits at the bottom, use its top rim as the floor
+  const bottomBar = document.querySelector<HTMLElement>(
+    '[data-spirit-perch="toolbar"], [data-spirit-perch="dock"]'
+  );
+  if (bottomBar) {
+    const r = bottomBar.getBoundingClientRect();
+    if (r.width > 120 && r.top > vh * 0.65 && r.top < vh) {
+      return Math.max(64, r.top - petSize + 11);
+    }
+  }
+  return Math.max(64, vh - petSize - 6);
+}
+
+function computeFrameSpotCoords(
+  spot: FrameSpotId,
   petSize: number
 ): { x: number; y: number } {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const isMobile = vw < 768;
-  const topY = isMobile ? 64 : 58;
-  const bottomY = Math.max(topY + 40, vh - petSize - (isMobile ? 92 : 24));
-  const leftX = 12;
-  const rightX = Math.max(12, vw - petSize - 14);
+  const headerBottom = getHeaderBottomY();
+  const floorY = getFloorY(petSize);
+  const topLedgeY = Math.max(54, headerBottom + 4);
+  const midWallY = Math.max(topLedgeY + 60, Math.min(floorY - 80, vh * 0.42));
 
-  switch (cornerIndex) {
-    case 0:
-      return { x: rightX, y: bottomY };
-    case 1:
-      return { x: leftX, y: bottomY };
-    case 2:
-      return { x: rightX, y: topY };
-    default:
-      return { x: leftX, y: topY };
+  switch (spot) {
+    case 'floor-left':
+      return { x: 16, y: floorY };
+    case 'floor-right':
+      return { x: Math.max(16, vw - petSize - 18), y: floorY };
+    case 'top-left':
+      return { x: 14, y: topLedgeY };
+    case 'top-right':
+      return { x: Math.max(14, vw - petSize - 16), y: topLedgeY };
+    case 'wall-left-mid':
+      return { x: -8, y: midWallY };
+    case 'wall-right-mid':
+      return { x: vw - petSize + 8, y: midWallY };
   }
 }
 
@@ -106,13 +149,13 @@ function computeAnchorCoords(
   el: HTMLElement | null,
   ratio: number,
   petSize: number,
-  cornerIndex?: number
+  frameSpot?: FrameSpotId
 ): { x: number; y: number } | null {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
 
   if (!el) {
-    return computeCornerCoords(cornerIndex ?? 0, petSize);
+    return computeFrameSpotCoords(frameSpot ?? 'floor-right', petSize);
   }
 
   if (!el.isConnected) return null;
@@ -153,7 +196,7 @@ function computeAnchorCoords(
   return { x, y };
 }
 
-function discoverPerches(petSize: number): PerchCandidate[] {
+function discoverPerches(petSize: number, motion: SpiritOption['motion']): PerchCandidate[] {
   const candidates: PerchCandidate[] = [];
   const activeModal = document.querySelector<HTMLElement>('[data-spirit-modal="true"]');
   const scopeRoot: ParentNode = activeModal ?? document;
@@ -175,9 +218,9 @@ function discoverPerches(petSize: number): PerchCandidate[] {
     if (rawKind === 'fab' || rawKind === 'btn' || rect.width <= 130) {
       ratios = [0.5];
     } else if (rawKind === 'dock' || rawKind === 'toolbar') {
-      ratios = rect.width >= 200 ? [0.14, 0.5, 0.86] : [0.22, 0.78];
+      ratios = rect.width >= 200 ? [0.16, 0.84] : [0.22, 0.78];
     } else {
-      ratios = [0.1, 0.9];
+      ratios = [0.12, 0.88];
     }
 
     const perSpotWeight = PERCH_WEIGHT[rawKind] / ratios.length;
@@ -196,16 +239,24 @@ function discoverPerches(petSize: number): PerchCandidate[] {
     }
   }
 
-  for (let i = 0; i < 4; i++) {
-    const c = computeCornerCoords(i, petSize);
+  // Natural screen perimeter spots (always active even on a clean blank note page!)
+  const frameSpots: FrameSpotId[] =
+    motion === 'ground'
+      ? ['floor-left', 'floor-right', 'top-left', 'top-right', 'wall-left-mid', 'wall-right-mid']
+      : ['floor-left', 'floor-right', 'top-left', 'top-right'];
+
+  // Give top/wall spots generous weight so ground pets actively climb the phone frame on their own
+  for (const spot of frameSpots) {
+    const c = computeFrameSpotCoords(spot, petSize);
+    const isHighOrWall = spot.startsWith('top-') || spot.startsWith('wall-');
     candidates.push({
-      kind: 'corner',
+      kind: 'frame',
       el: null,
       ratio: 0,
-      cornerIndex: i,
+      frameSpot: spot,
       x: c.x,
       y: c.y,
-      weight: PERCH_WEIGHT.corner / 4,
+      weight: (PERCH_WEIGHT.frame / frameSpots.length) * (isHighOrWall ? 1.55 : 0.9),
     });
   }
 
@@ -232,13 +283,12 @@ function easeOutCubic(t: number): number {
 
 /**
  * 按物种生态构建自然移动轨迹：
- * - ground（猫/狐/鹿）：同层慢走或轻跳；跨高度先走到最近屏幕边框 -> 贴边慢爬上下 -> 走到落脚点
- * - swim（水母/锦鲤/灵龟/灵鲸）：把整屏当大海，超慢优雅大弧度游弋，绝不跳跃
- * - fly（鸟/蝶/鹤/龙/天马）：舒缓滑翔 + 软着陆停枝，告别“嗖一下”瞬移
+ * - ground（猫/狐/鹿）：同层慢走或轻跳；跨高度顺着手机/屏幕左右边框90度垂直贴边攀爬
+ * - swim（水母/锦鲤/灵龟/灵鲸）：全屏当大海，超慢优雅大弧度游弋，绝不跳跃
+ * - fly（鸟/蝶/鹤/龙/天马）：舒缓滑翔 + 软着陆停枝
  */
 function buildRoute(
-  motion: 'ground' | 'swim' | 'fly',
-  calm: boolean,
+  opt: SpiritOption,
   fromX: number,
   fromY: number,
   toX: number,
@@ -247,54 +297,64 @@ function buildRoute(
 ): MoveSegment[] {
   const vw = window.innerWidth;
   const dist = Math.hypot(toX - fromX, toY - fromY);
+  const { moveSpeed, climbSpeed = 54 } = opt.behavior;
 
-  if (motion === 'swim') {
-    const speed = calm ? 44 : 54;
-    const duration = Math.min(7.2, Math.max(2.2, dist / speed));
-    const sway = (Math.random() > 0.5 ? 1 : -1) * Math.min(90, Math.max(28, dist * 0.25));
+  if (opt.motion === 'swim') {
+    const duration = Math.min(7.5, Math.max(2.4, dist / moveSpeed));
+    const sway = (Math.random() > 0.5 ? 1 : -1) * Math.min(92, Math.max(28, dist * 0.25));
     const ctrlX = Math.min(Math.max(12, (fromX + toX) * 0.5 + sway * 0.45), vw - petSize - 12);
     const ctrlY = Math.max(54, (fromY + toY) * 0.5 - Math.abs(sway) * 0.35);
-    return [
-      {
-        mode: 'swim',
-        fromX,
-        fromY,
-        toX,
-        toY,
-        ctrlX,
-        ctrlY,
-        duration,
-      },
-    ];
+    return [{ mode: 'swim', fromX, fromY, toX, toY, ctrlX, ctrlY, duration }];
   }
 
-  if (motion === 'fly') {
-    const speed = calm ? 82 : 102;
-    const duration = Math.min(5.2, Math.max(1.7, dist / speed));
-    const lift = Math.min(110, Math.max(38, dist * 0.3));
+  if (opt.motion === 'fly') {
+    const duration = Math.min(5.4, Math.max(1.8, dist / moveSpeed));
+    const lift = Math.min(115, Math.max(40, dist * 0.3));
     const ctrlX = (fromX + toX) * 0.5;
     const ctrlY = Math.max(46, Math.min(fromY, toY) - lift);
-    return [
-      {
-        mode: 'fly',
-        fromX,
-        fromY,
-        toX,
-        toY,
-        ctrlX,
-        ctrlY,
-        duration,
-      },
-    ];
+    return [{ mode: 'fly', fromX, fromY, toX, toY, ctrlX, ctrlY, duration }];
   }
 
-  // GROUND (cat / fox / deer): never rocket-jump vertically across the whole screen
+  // GROUND (cat / fox / deer)
   const dy = Math.abs(toY - fromY);
   const dx = Math.abs(toX - fromX);
 
+  // Already on the same vertical wall? Climb directly along that wall!
+  const leftEdgeX = -8;
+  const rightEdgeX = vw - petSize + 8;
+  if (Math.abs(fromX - leftEdgeX) <= 14 && Math.abs(toX - leftEdgeX) <= 14 && dy > 16) {
+    return [
+      {
+        mode: 'climb',
+        fromX: leftEdgeX,
+        fromY,
+        toX: leftEdgeX,
+        toY,
+        ctrlX: leftEdgeX,
+        ctrlY: (fromY + toY) * 0.5,
+        duration: Math.max(1.2, dy / climbSpeed),
+        wallSide: 'left',
+      },
+    ];
+  }
+  if (Math.abs(fromX - rightEdgeX) <= 14 && Math.abs(toX - rightEdgeX) <= 14 && dy > 16) {
+    return [
+      {
+        mode: 'climb',
+        fromX: rightEdgeX,
+        fromY,
+        toX: rightEdgeX,
+        toY,
+        ctrlX: rightEdgeX,
+        ctrlY: (fromY + toY) * 0.5,
+        duration: Math.max(1.2, dy / climbSpeed),
+        wallSide: 'right',
+      },
+    ];
+  }
+
   // Same horizontal ledge -> calm stroll
   if (dy <= 16) {
-    const duration = Math.max(0.9, dx / 78);
     return [
       {
         mode: 'walk',
@@ -304,14 +364,13 @@ function buildRoute(
         toY,
         ctrlX: (fromX + toX) * 0.5,
         ctrlY: (fromY + toY) * 0.5,
-        duration,
+        duration: Math.max(0.9, dx / moveSpeed),
       },
     ];
   }
 
-  // Nearby low step (e.g. Dock <-> adjacent FAB button) -> gentle low hop
-  if (dy <= 72 && dx <= 190) {
-    const duration = Math.max(0.85, dist / 95);
+  // Nearby low step -> gentle low hop
+  if (dy <= 70 && dx <= 185) {
     return [
       {
         mode: 'hop',
@@ -320,21 +379,20 @@ function buildRoute(
         toX,
         toY,
         ctrlX: (fromX + toX) * 0.5,
-        ctrlY: Math.max(48, Math.min(fromY, toY) - Math.min(34, Math.max(18, dy * 0.45))),
-        duration,
+        ctrlY: Math.max(48, Math.min(fromY, toY) - Math.min(32, Math.max(18, dy * 0.42))),
+        duration: Math.max(0.85, dist / (moveSpeed + 18)),
       },
     ];
   }
 
-  // Large elevation change -> walk to nearest screen border, climb along the frame, then walk onto ledge
-  const leftDist = fromX + toX;
-  const rightDist = vw - petSize - fromX + (vw - petSize - toX);
+  // Vertical elevation change -> walk to nearest phone border -> 90° vertical climb -> step onto target ledge
+  const leftDist = Math.abs(fromX - leftEdgeX) + Math.abs(toX - leftEdgeX);
+  const rightDist = Math.abs(fromX - rightEdgeX) + Math.abs(toX - rightEdgeX);
   const wallSide: 'left' | 'right' = leftDist <= rightDist ? 'left' : 'right';
-  const edgeX = wallSide === 'left' ? -8 : vw - petSize + 8;
+  const edgeX = wallSide === 'left' ? leftEdgeX : rightEdgeX;
 
   const segments: MoveSegment[] = [];
 
-  // 1. Walk to border
   const d1 = Math.abs(edgeX - fromX);
   if (d1 > 10) {
     segments.push({
@@ -345,12 +403,10 @@ function buildRoute(
       toY: fromY,
       ctrlX: (fromX + edgeX) * 0.5,
       ctrlY: fromY,
-      duration: Math.max(0.7, d1 / 82),
+      duration: Math.max(0.7, d1 / moveSpeed),
     });
   }
 
-  // 2. Climb up or down along the screen border
-  const d2 = Math.abs(toY - fromY);
   segments.push({
     mode: 'climb',
     fromX: edgeX,
@@ -359,11 +415,10 @@ function buildRoute(
     toY,
     ctrlX: edgeX,
     ctrlY: (fromY + toY) * 0.5,
-    duration: Math.max(1.2, d2 / 58),
+    duration: Math.max(1.2, dy / climbSpeed),
     wallSide,
   });
 
-  // 3. Walk from border onto the target perch
   const d3 = Math.abs(toX - edgeX);
   if (d3 > 10) {
     segments.push({
@@ -374,19 +429,19 @@ function buildRoute(
       toY,
       ctrlX: (edgeX + toX) * 0.5,
       ctrlY: toY,
-      duration: Math.max(0.7, d3 / 82),
+      duration: Math.max(0.7, d3 / moveSpeed),
     });
   }
 
   return segments;
 }
 
-/**
- * 生态拟真全屏灵宠引擎：
- * - 猫/狐/鹿：同层漫步或轻跳，跨高低落脚点沿屏幕左右边框自然攀爬，绝不违背物理乱飞
- * - 水母/锦鲤/灵龟/灵鲸：把整片屏幕当成大海，超慢速舒缓游弋（水母带轻柔脉冲浮游），绝不蹦跳
- * - 鸟/蝶/鹤/青鸾/应龙：慢速优雅滑翔并软着陆停在 Dock、按钮、设置项或四角边沿
- */
+function randomRest(opt: SpiritOption, quietMode: boolean): number {
+  const [min, max] = opt.behavior.restRange;
+  const base = min + Math.random() * (max - min);
+  return quietMode ? base * 1.15 : base;
+}
+
 export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
   spirit,
   visible,
@@ -417,33 +472,38 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
     frame: 0,
     frameAcc: 0,
     timer: 0,
-    sitDuration: 12,
+    sitDuration: 5,
     anchorEl: null as HTMLElement | null,
     anchorRatio: 0.85,
-    anchorCorner: 0 as number | undefined,
+    anchorFrame: 'floor-right' as FrameSpotId | undefined,
     targetEl: null as HTMLElement | null,
     targetRatio: 0.85,
-    targetCorner: 0 as number | undefined,
+    targetFrame: 'floor-right' as FrameSpotId | undefined,
     segments: [] as MoveSegment[],
     segIdx: 0,
     segT: 0,
     initialized: false,
   });
 
-  const chooseNextPerch = (preferFar = true, preferPrimary = false): PerchCandidate | null => {
+  const chooseNextPerch = (preferFar = true, preferFloorStart = false): PerchCandidate | null => {
     const s = simRef.current;
-    const all = discoverPerches(petSize);
+    const all = discoverPerches(petSize, opt.motion);
     if (!all.length) return null;
 
-    if (preferPrimary) {
-      const primaries = all.filter(
-        (p) => p.kind === 'dock' || p.kind === 'fab' || p.kind === 'toolbar' || p.kind === 'bar'
+    if (preferFloorStart) {
+      const starts = all.filter(
+        (p) =>
+          p.kind === 'dock' ||
+          p.kind === 'toolbar' ||
+          p.kind === 'fab' ||
+          p.frameSpot === 'floor-right' ||
+          p.frameSpot === 'floor-left'
       );
-      if (primaries.length > 0) return pickWeighted(primaries);
+      if (starts.length > 0) return pickWeighted(starts);
     }
 
     if (preferFar) {
-      const far = all.filter((p) => Math.hypot(p.x - s.x, p.y - s.y) > 70);
+      const far = all.filter((p) => Math.hypot(p.x - s.x, p.y - s.y) > 90);
       if (far.length > 0) return pickWeighted(far);
     }
     return pickWeighted(all);
@@ -456,31 +516,31 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
     if (dist < 14) {
       s.anchorEl = target.el;
       s.anchorRatio = target.ratio;
-      s.anchorCorner = target.cornerIndex;
+      s.anchorFrame = target.frameSpot;
       s.x = target.x;
       s.y = target.y;
       s.state = 'sit';
       s.timer = 0;
-      s.sitDuration = quietMode ? 15 + Math.random() * 10 : 10 + Math.random() * 8;
+      s.sitDuration = randomRest(opt, quietMode);
       return;
     }
 
     s.targetEl = target.el;
     s.targetRatio = target.ratio;
-    s.targetCorner = target.cornerIndex;
-    s.segments = buildRoute(opt.motion, !!opt.calm, s.x, s.y, target.x, target.y, petSize);
+    s.targetFrame = target.frameSpot;
+    s.segments = buildRoute(opt, s.x, s.y, target.x, target.y, petSize);
     s.segIdx = 0;
     s.segT = 0;
     s.state = 'move';
     s.timer = 0;
   };
 
-  // Initial placement & graceful transition when switching screens / spirit
+  // Initial placement & transition when switching screens / species
   useEffect(() => {
     if (!visible) return;
     const timer = window.setTimeout(() => {
       const s = simRef.current;
-      const target = chooseNextPerch(false, true);
+      const target = chooseNextPerch(false, !s.initialized);
       if (!target) return;
 
       if (!s.initialized) {
@@ -488,11 +548,12 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
         s.y = target.y;
         s.anchorEl = target.el;
         s.anchorRatio = target.ratio;
-        s.anchorCorner = target.cornerIndex;
+        s.anchorFrame = target.frameSpot;
         s.initialized = true;
         s.state = 'sit';
         s.timer = 0;
-        s.sitDuration = opt.motion === 'swim' ? 5 : quietMode ? 14 : 10;
+        // Start exploring relatively soon after opening the app so it feels alive right away
+        s.sitDuration = opt.motion === 'swim' ? 2.5 : 4.5;
         setRender((prev) => ({
           ...prev,
           x: target.x,
@@ -503,10 +564,10 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
       } else {
         startRouteToPerch(target);
       }
-    }, 160);
+    }, 150);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, sceneKey, spirit, quietMode]);
+  }, [visible, sceneKey, spirit]);
 
   // 60fps ecological motion loop
   useEffect(() => {
@@ -535,7 +596,7 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
             ? 4.2
             : 4.8
           : curSeg?.mode === 'swim'
-            ? opt.pulse
+            ? opt.behavior.pulse
               ? 5.2
               : 6.5
             : curSeg?.mode === 'climb'
@@ -550,18 +611,17 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
       }
 
       let yOffset = 0;
-      let row = 1; // 0 = move/fly/swim, 1 = sit/rest, 2 = hop/playful
+      let row = 1;
       let shadowScale = 1;
       let shadowOpacity = 0.25;
 
       if (s.state === 'playfulHop') {
-        // Only ground creatures do a playful little hop when tapped
-        const live = computeAnchorCoords(s.anchorEl, s.anchorRatio, petSize, s.anchorCorner);
+        const live = computeAnchorCoords(s.anchorEl, s.anchorRatio, petSize, s.anchorFrame);
         if (live) {
           s.x = live.x;
           s.y = live.y;
         }
-        const p = Math.min(1, s.timer / 0.5);
+        const p = Math.min(1, s.timer / 0.48);
         const hop = Math.sin(p * Math.PI);
         yOffset = -hop * 16;
         row = 2;
@@ -569,7 +629,7 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
         shadowScale = Math.max(0.55, 1 - hop * 0.4);
         shadowOpacity = Math.max(0.08, 0.25 - hop * 0.14);
 
-        if (s.timer >= 0.5) {
+        if (s.timer >= 0.48) {
           const next = chooseNextPerch(true, false);
           if (next) startRouteToPerch(next);
           else {
@@ -578,15 +638,9 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
           }
         }
       } else if (s.state === 'move' && curSeg) {
-        // Keep final destination synced to live DOM element
         const isLastSeg = s.segIdx === s.segments.length - 1;
         if (isLastSeg) {
-          const liveDest = computeAnchorCoords(
-            s.targetEl,
-            s.targetRatio,
-            petSize,
-            s.targetCorner
-          );
+          const liveDest = computeAnchorCoords(s.targetEl, s.targetRatio, petSize, s.targetFrame);
           if (liveDest) {
             curSeg.toX = liveDest.x;
             curSeg.toY = liveDest.y;
@@ -595,13 +649,10 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
 
         s.segT = Math.min(1, s.segT + dt / Math.max(0.25, curSeg.duration));
 
-        // Species-appropriate easing (never jerky or bullet-fast)
         let u = easeInOutSine(s.segT);
-        if (curSeg.mode === 'swim' && opt.pulse) {
-          // Gentle jellyfish umbrella pulse: subtle surge and glide
+        if (curSeg.mode === 'swim' && opt.behavior.pulse) {
           u = Math.min(1, Math.max(0, s.segT + 0.032 * Math.sin(s.segT * Math.PI * 6)));
         } else if (curSeg.mode === 'fly' && s.segT > 0.72) {
-          // Soft gentle landing flare for birds/butterflies
           const tail = (s.segT - 0.72) / 0.28;
           u = 0.78 + 0.22 * easeOutCubic(tail);
         }
@@ -610,9 +661,11 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
         let nextX = inv * inv * curSeg.fromX + 2 * inv * u * curSeg.ctrlX + u * u * curSeg.toX;
         let nextY = inv * inv * curSeg.fromY + 2 * inv * u * curSeg.ctrlY + u * u * curSeg.toY;
 
-        // Subtle organic wave for swimming creatures
         if (curSeg.mode === 'swim') {
-          nextY += Math.sin(s.segT * Math.PI * 2) * (opt.pulse ? 9 : 12);
+          nextY += Math.sin(s.segT * Math.PI * 2) * (opt.behavior.waveAmp ?? 10);
+        } else if (curSeg.mode === 'fly' && (opt.behavior.waveAmp ?? 0) >= 10) {
+          // Gentle butterfly/moth flutter
+          nextY += Math.sin(s.segT * Math.PI * 4) * 6;
         }
 
         const dx = nextX - s.x;
@@ -621,7 +674,6 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
         s.y = nextY;
 
         if (curSeg.mode === 'climb') {
-          // 90-degree vertical wall climb: paws pressed flat against screen border, head up/down
           const goingUp = curSeg.toY < curSeg.fromY;
           if (curSeg.wallSide === 'left') {
             s.facing = goingUp ? -1 : 1;
@@ -649,15 +701,13 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
           shadowOpacity = Math.max(0.08, 0.24 - arc * 0.15);
         } else if (curSeg.mode === 'swim') {
           if (Math.abs(dx) > 0.15) s.facing = dx >= 0 ? 1 : -1;
-          // Gentle aquatic drift angle (jellyfish stays nearly upright)
-          s.tilt = opt.pulse
+          s.tilt = opt.behavior.pulse
             ? Math.max(-7, Math.min(7, dx * 2.2))
             : Math.max(-11, Math.min(11, (dy / (Math.abs(dx) + 10)) * 9 * s.facing));
           row = 0;
           shadowScale = 0.58;
           shadowOpacity = 0.11;
         } else {
-          // fly
           if (Math.abs(dx) > 0.15) s.facing = dx >= 0 ? 1 : -1;
           const arc = Math.sin(u * Math.PI);
           s.tilt = Math.max(-12, Math.min(12, (dy / (Math.abs(dx) + 10)) * 9 * s.facing));
@@ -673,46 +723,47 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
             s.segIdx += 1;
             s.segT = 0;
           } else {
-            // Arrived cleanly at perch
             s.anchorEl = s.targetEl;
             s.anchorRatio = s.targetRatio;
-            s.anchorCorner = s.targetCorner;
+            s.anchorFrame = s.targetFrame;
             s.tilt = 0;
             s.state = 'sit';
             s.timer = 0;
-            // Swimming creatures pause briefly then keep gently exploring the "ocean";
-            // Birds & cats settle comfortably on their perch for longer
-            s.sitDuration =
-              opt.motion === 'swim'
-                ? quietMode
-                  ? 7 + Math.random() * 5
-                  : 3.5 + Math.random() * 3.5
-                : quietMode
-                  ? 16 + Math.random() * 10
-                  : 10 + Math.random() * 8;
+            s.sitDuration = randomRest(opt, quietMode);
           }
         }
       } else {
-        // Seated / hovering at current anchor
-        const live = computeAnchorCoords(s.anchorEl, s.anchorRatio, petSize, s.anchorCorner);
+        const live = computeAnchorCoords(s.anchorEl, s.anchorRatio, petSize, s.anchorFrame);
         if (live) {
           s.x = live.x;
           s.y = live.y;
         } else {
-          const next = chooseNextPerch(false, true);
+          const next = chooseNextPerch(false, false);
           if (next) startRouteToPerch(next);
         }
 
-        s.tilt = 0;
-        row = opt.motion === 'swim' ? 0 : 1;
-
-        if (opt.motion === 'swim') {
-          // Gentle underwater buoyancy bob (never hopping!)
-          yOffset = Math.sin(s.timer * (opt.pulse ? 1.7 : 1.3)) * 4.5 - 3;
+        // If perched mid-wall on left/right phone frame, keep clinging cleanly to the border!
+        if (opt.motion === 'ground' && s.anchorFrame === 'wall-left-mid') {
+          s.facing = -1;
+          s.tilt = -90;
+          row = 1;
+          shadowScale = 0;
+          shadowOpacity = 0;
+        } else if (opt.motion === 'ground' && s.anchorFrame === 'wall-right-mid') {
+          s.facing = 1;
+          s.tilt = -90;
+          row = 1;
+          shadowScale = 0;
+          shadowOpacity = 0;
+        } else if (opt.motion === 'swim') {
+          row = 0;
+          yOffset = Math.sin(s.timer * (opt.behavior.pulse ? 1.7 : 1.3)) * 4.5 - 3;
           s.tilt = Math.sin(s.timer * 1.1) * 2.5;
           shadowScale = 0.62;
           shadowOpacity = 0.12;
         } else {
+          s.tilt = 0;
+          row = 1;
           shadowScale = 1;
           shadowOpacity = 0.26;
         }
@@ -722,7 +773,7 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
           if (next) startRouteToPerch(next);
           else {
             s.timer = 0;
-            s.sitDuration = 10;
+            s.sitDuration = randomRest(opt, quietMode);
           }
         }
       }
@@ -745,18 +796,18 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, spirit, opt.calm, opt.motion, opt.pulse, quietMode]);
+  }, [visible, spirit, quietMode]);
 
   if (!visible || !render.ready) return null;
 
   const handleTap = () => {
     const s = simRef.current;
-    if (opt.motion === 'ground') {
-      // Cats/foxes/deer do a cute little hop, then walk/climb to a new perch
+    const clingingWall =
+      s.anchorFrame === 'wall-left-mid' || s.anchorFrame === 'wall-right-mid';
+    if (opt.motion === 'ground' && !clingingWall) {
       s.state = 'playfulHop';
       s.timer = 0;
     } else {
-      // Jellyfish/fish/birds NEVER jump — they smoothly glide or fly off to a new spot
       const next = chooseNextPerch(true, false);
       if (next) startRouteToPerch(next);
     }
