@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  ChevronsUpDown,
   Cloud,
   CloudOff,
   Code2,
@@ -620,40 +621,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
         paddingBottom: 'env(safe-area-inset-bottom, 0px)',
       }}
     >
-      {/* Clean Minimal Brand Header + Quick Repo Switcher */}
-      <div className="px-5 pt-4 pb-2.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="font-semibold text-[21px] leading-tight tracking-tight text-paper-ink shrink-0">
-            纸坞
-          </span>
-          {repos.length > 0 && config && (
-            <button
-              type="button"
-              onClick={(e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                setRepoMenuAnchor({
-                  top: rect.top,
-                  bottom: rect.bottom,
-                  left: rect.left,
-                  right: rect.right,
-                });
-              }}
-              className="inline-flex items-center gap-1 max-w-[170px] px-2.5 py-1 rounded-full bg-paper-sub hover:bg-paper-surface border border-paper-border text-[12px] font-medium text-paper-ink active:scale-95 transition min-w-0"
-              title="切换 GitHub 仓库"
-            >
-              {config.repoMode === 'code' ? (
-                <Code2 className="w-3 h-3 text-paper-muted shrink-0" />
-              ) : (
-                <FileText className="w-3 h-3 text-paper-muted shrink-0" />
-              )}
-              <span className="truncate">
-                {config.label || config.repo.split('/').pop() || config.repo}
-              </span>
-              <ChevronDown className="w-3 h-3 text-paper-muted shrink-0" />
-            </button>
-          )}
-        </div>
-        <span className="text-[11.5px] text-paper-muted tabular-nums shrink-0">
+      {/* Clean Minimal Brand Header */}
+      <div className="px-5 pt-4 pb-2.5 flex items-baseline justify-between">
+        <span className="font-semibold text-[21px] leading-tight tracking-tight text-paper-ink">
+          纸坞
+        </span>
+        <span className="text-[11.5px] text-paper-muted tabular-nums">
           {visibleNotes.length} {config?.repoMode === 'code' ? '个文件' : '篇'}
         </span>
       </div>
@@ -825,13 +798,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         )}
         <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={config ? onSync : onOpenSettings}
-            disabled={isSyncing}
-            className="flex-1 flex items-center gap-3 px-2 py-1.5 rounded-full hover:bg-paper-sub text-left transition min-w-0"
-          >
-            <span className="w-9 h-9 rounded-full bg-paper-surface border border-paper-border flex items-center justify-center shrink-0 shadow-sm">
+          <div className="flex-1 flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={config ? onSync : onOpenRepoSettings}
+              disabled={isSyncing}
+              title={config ? '立即同步' : '连接 GitHub'}
+              aria-label={config ? '立即同步' : '连接 GitHub'}
+              className="w-9 h-9 rounded-full bg-paper-surface border border-paper-border flex items-center justify-center shrink-0 shadow-sm hover:bg-paper-sub active:scale-95 transition disabled:opacity-60"
+            >
               {!isOnline ? (
                 <CloudOff className="w-4 h-4 text-paper-muted" />
               ) : isSyncing ? (
@@ -839,8 +814,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
               ) : (
                 <Cloud className="w-4 h-4 text-paper-ink" />
               )}
-            </span>
-            <div className="min-w-0">
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                if (repos.length === 0) {
+                  onOpenRepoSettings();
+                  return;
+                }
+                const rect = e.currentTarget.getBoundingClientRect();
+                setRepoMenuAnchor({
+                  top: rect.top,
+                  bottom: rect.bottom,
+                  left: rect.left,
+                  right: rect.right,
+                });
+              }}
+              className="flex-1 min-w-0 px-2.5 py-1.5 rounded-2xl hover:bg-paper-sub active:bg-paper-sub text-left transition"
+              title="切换 GitHub 仓库"
+            >
               <div className="text-[13.5px] font-semibold text-paper-ink truncate leading-tight">
                 {!config
                   ? '连接 GitHub 同步'
@@ -852,11 +845,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         ? `${pendingCount} 项待同步`
                         : formatSyncTime(lastSyncedAt)}
               </div>
-              <div className="text-[11.5px] text-paper-muted truncate mt-0.5">
-                {config ? config.repo : '本地离线存储'}
+              <div className="flex items-center gap-1 text-[11.5px] text-paper-muted mt-0.5 min-w-0">
+                <span className="truncate">
+                  {config ? (config.label || config.repo) : '本地离线存储'}
+                </span>
+                {repos.length > 0 && (
+                  <ChevronsUpDown className="w-3 h-3 shrink-0 opacity-70" />
+                )}
               </div>
-            </div>
-          </button>
+            </button>
+          </div>
 
           <button
             type="button"
