@@ -170,7 +170,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
             <button
               type="button"
               onClick={() => setOpenGroup((cur) => (cur === 'appearance' ? null : 'appearance'))}
-              className="w-full flex items-center justify-between gap-3 px-4 min-h-[54px] text-left hover:bg-paper-sub/50 active:bg-paper-sub transition"
+              className="w-full flex items-center justify-between gap-3 px-4 min-h-[54px] text-left hover:bg-paper-sub active:bg-paper-sub transition"
             >
               <span className="text-[14.5px] font-semibold text-paper-ink">外观</span>
               <div className="flex items-center gap-2 min-w-0">
@@ -187,7 +187,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
             </button>
 
             {openGroup === 'appearance' && (
-              <div className="px-4 pb-4 pt-1 space-y-4 border-t border-paper-border/70">
+              <div className="px-4 pb-4 pt-1 space-y-4 border-t border-paper-border">
                 <div className="grid grid-cols-3 gap-1 bg-paper-sub p-1 rounded-full mt-2">
                   {MODE_OPTIONS.map((opt) => {
                     const active = themeMode === opt.key;
@@ -273,56 +273,58 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
             )}
           </div>
 
-          {/* 2. 灵宠（默认折叠，支持已开启 / 已隐藏） */}
+          {/* 2. 灵宠（与外观/排版统一的简洁折叠卡 + 已开启/已隐藏切换） */}
           <div className="rounded-[22px] bg-paper-surface border border-paper-border overflow-hidden shadow-[0_1px_4px_rgba(0,0,0,0.02)]">
-            <div className="flex items-center justify-between gap-2 px-4 min-h-[54px]">
-              <button
-                type="button"
-                onClick={() => setOpenGroup((cur) => (cur === 'spirit' ? null : 'spirit'))}
-                className="flex-1 flex items-center justify-between gap-2 py-3 text-left min-w-0"
-              >
-                <span className="text-[14.5px] font-semibold text-paper-ink">灵宠</span>
-                <div className="flex items-center gap-2 min-w-0">
-                  <span
-                    className={`text-[12px] font-medium px-2 py-0.5 rounded-full ${
-                      spiritEnabled
-                        ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
-                        : 'bg-paper-sub text-paper-muted'
-                    }`}
-                  >
-                    {spiritEnabled ? '已开启' : '已隐藏'}
-                  </span>
-                  <ChevronDown
-                    className={`w-4 h-4 text-paper-muted shrink-0 transition-transform duration-200 ${
-                      openGroup === 'spirit' ? 'rotate-180' : ''
-                    }`}
-                  />
-                </div>
-              </button>
-
-              <button
-                type="button"
-                role="switch"
-                aria-checked={spiritEnabled}
-                aria-label={spiritEnabled ? '隐藏灵宠' : '开启灵宠'}
-                onClick={() => onChangeSpiritEnabled(!spiritEnabled)}
-                className={`relative w-11 h-6 rounded-full transition-colors shrink-0 ${
-                  spiritEnabled ? 'bg-emerald-500' : 'bg-paper-borderStrong'
-                }`}
-              >
-                <span
-                  className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
-                    spiritEnabled ? 'translate-x-5' : 'translate-x-0'
+            <button
+              type="button"
+              onClick={() => setOpenGroup((cur) => (cur === 'spirit' ? null : 'spirit'))}
+              className="w-full flex items-center justify-between gap-3 px-4 min-h-[54px] text-left hover:bg-paper-sub active:bg-paper-sub transition"
+            >
+              <span className="text-[14.5px] font-semibold text-paper-ink">灵宠</span>
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-[12.5px] text-paper-muted truncate">
+                  {spiritEnabled
+                    ? `${SPIRIT_OPTIONS.find((x) => x.key === spirit)?.label ?? '灵宠'} · 已开启`
+                    : '已隐藏'}
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 text-paper-muted shrink-0 transition-transform duration-200 ${
+                    openGroup === 'spirit' ? 'rotate-180' : ''
                   }`}
                 />
-              </button>
-            </div>
+              </div>
+            </button>
 
             {openGroup === 'spirit' && (
               <div
                 data-spirit-perch="card"
-                className="px-3.5 pb-3.5 pt-2.5 border-t border-paper-border/70"
+                className="px-3.5 pb-3.5 pt-3 border-t border-paper-border space-y-3"
               >
+                <div className="grid grid-cols-2 gap-1 bg-paper-sub p-1 rounded-full">
+                  <button
+                    type="button"
+                    onClick={() => onChangeSpiritEnabled(true)}
+                    className={`min-h-[34px] py-1 rounded-full text-xs transition-all ${
+                      spiritEnabled
+                        ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
+                        : 'text-paper-muted hover:text-paper-ink font-medium'
+                    }`}
+                  >
+                    已开启
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeSpiritEnabled(false)}
+                    className={`min-h-[34px] py-1 rounded-full text-xs transition-all ${
+                      !spiritEnabled
+                        ? 'bg-paper-surface text-paper-ink font-semibold shadow-sm'
+                        : 'text-paper-muted hover:text-paper-ink font-medium'
+                    }`}
+                  >
+                    已隐藏
+                  </button>
+                </div>
+
                 <div className="grid grid-cols-4 gap-2">
                   {SPIRIT_OPTIONS.map((opt) => {
                     const active = spirit === opt.key;
@@ -357,7 +359,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
             <button
               type="button"
               onClick={() => setOpenGroup((cur) => (cur === 'typo' ? null : 'typo'))}
-              className="w-full flex items-center justify-between gap-3 px-4 min-h-[54px] text-left hover:bg-paper-sub/50 active:bg-paper-sub transition"
+              className="w-full flex items-center justify-between gap-3 px-4 min-h-[54px] text-left hover:bg-paper-sub active:bg-paper-sub transition"
             >
               <span className="text-[14.5px] font-semibold text-paper-ink">读写排版</span>
               <div className="flex items-center gap-2 min-w-0">
@@ -378,7 +380,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
             </button>
 
             {openGroup === 'typo' && (
-              <div className="px-4 pb-4 pt-3 space-y-2.5 border-t border-paper-border/70">
+              <div className="px-4 pb-4 pt-3 space-y-2.5 border-t border-paper-border">
                 <div className="grid grid-cols-2 gap-2">
                   <div className="bg-paper-sub p-1 rounded-full grid grid-cols-2 gap-1">
                     {(['sans', 'serif'] as const).map((f) => (
