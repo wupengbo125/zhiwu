@@ -992,7 +992,7 @@ export default function App() {
       showToast('已取消收藏');
     } else {
       next.add(path);
-      showToast('已收藏置顶');
+      showToast('已收藏');
     }
     setPinnedPaths(next);
     localStorage.setItem(PINNED_KEY, JSON.stringify([...next]));
@@ -1160,6 +1160,24 @@ export default function App() {
     [activeNote?.content]
   );
 
+  const availableFolders = useMemo(() => {
+    const set = new Set<string>();
+    for (const f of customFolders) {
+      const cleaned = f.trim().replace(/^\/+|\/+$/g, '');
+      if (cleaned) set.add(cleaned);
+    }
+    for (const n of notes) {
+      if (n.status === 'deleted') continue;
+      if (n.path.includes('/')) {
+        const parts = n.path.split('/').slice(0, -1);
+        for (let i = 0; i < parts.length; i++) {
+          set.add(parts.slice(0, i + 1).join('/'));
+        }
+      }
+    }
+    return Array.from(set).sort((x, y) => x.localeCompare(y, 'zh-CN'));
+  }, [customFolders, notes]);
+
   const handleJumpHeading = (id: string) => {
     if (mode === 'write') {
       setMode('read');
@@ -1303,8 +1321,10 @@ export default function App() {
         onTogglePin={handleTogglePin}
         onChangeMode={handleChangeMode}
         onChangeContent={handleChangeContent}
+        availableFolders={availableFolders}
         onCreateNote={() => handleCreateNote()}
         onRenameNote={handleRenameNote}
+        onMoveNote={handleMoveNote}
         onDeleteNote={handleDeleteNote}
         onResolveConflict={handleResolveConflict}
         onOpenDrawer={() => openMobileDrawer()}

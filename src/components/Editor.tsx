@@ -54,8 +54,10 @@ interface EditorProps {
   onTogglePin: (path: string) => void;
   onChangeMode: (mode: EditorMode) => void;
   onChangeContent: (path: string, content: string) => void;
+  availableFolders: string[];
   onCreateNote: () => void;
   onRenameNote: (oldPath: string, newPath: string) => Promise<void>;
+  onMoveNote: (oldPath: string, targetFolder: string) => Promise<void>;
   onDeleteNote: (path: string) => void;
   onResolveConflict: (path: string, strategy: 'keep-local' | 'use-remote' | 'save-both') => void;
   onOpenDrawer: () => void;
@@ -107,8 +109,10 @@ export const Editor: React.FC<EditorProps> = ({
   onTogglePin,
   onChangeMode,
   onChangeContent,
+  availableFolders,
   onCreateNote,
   onRenameNote,
+  onMoveNote,
   onDeleteNote,
   onResolveConflict,
   onOpenDrawer,
@@ -1026,11 +1030,13 @@ export const Editor: React.FC<EditorProps> = ({
       {actionSheetOpen && (
         <ActionSheet
           title={getNoteDisplayTitle(note.path, note.content)}
+          currentFolder={note.path.includes('/') ? note.path.split('/').slice(0, -1).join('/') : ''}
+          folders={availableFolders}
           isPinned={isPinned}
           hasGitHubConfig={!!githubConfig}
           isSyncing={isSyncing}
           onTogglePin={() => onTogglePin(note.path)}
-          onStartRename={startRename}
+          onMoveToFolder={(targetFolder) => void onMoveNote(note.path, targetFolder)}
           onSync={onSync}
           onCopyMarkdown={handleCopyMarkdown}
           onDownloadMarkdown={handleDownloadMarkdown}
