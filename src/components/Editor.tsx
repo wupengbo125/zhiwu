@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   Check,
   CheckSquare,
-  ChevronLeft,
   Code,
   Columns,
   Edit3,
@@ -104,6 +103,14 @@ export const Editor: React.FC<EditorProps> = ({
     setActionSheetOpen(false);
     setScrolledHeader(false);
   }, [note?.path]);
+
+  useEffect(() => {
+    if (mode === 'write' && note && note.content === '') {
+      requestAnimationFrame(() => {
+        textareaRef.current?.focus();
+      });
+    }
+  }, [mode, note?.path]);
 
   // Show compact title in mobile top bar only after scrolling past the article heading
   useEffect(() => {
@@ -338,7 +345,7 @@ export const Editor: React.FC<EditorProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${getNoteDisplayTitle(note.path)}.md`;
+    a.download = `${getNoteDisplayTitle(note.path, note.content)}.md`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -414,17 +421,7 @@ export const Editor: React.FC<EditorProps> = ({
         }`}
       >
         <div className="px-3 pb-2 flex items-center justify-between gap-2 min-h-[44px]">
-          <button
-            type="button"
-            onClick={onBackToLibrary}
-            className="h-10 pl-1 pr-2 -ml-1 flex items-center gap-0.5 rounded-xl text-paper-accent active:bg-paper-sub shrink-0"
-            aria-label="返回目录"
-          >
-            <ChevronLeft className="w-5 h-5" />
-            <span className="text-[14.5px] font-medium">目录</span>
-          </button>
-
-          <div className="flex-1 min-w-0 flex items-center justify-center">
+          <div className="flex-1 min-w-0 flex items-center">
             {isRenaming ? (
               <div className="flex items-center gap-1 w-full">
                 <input
@@ -460,7 +457,7 @@ export const Editor: React.FC<EditorProps> = ({
                 }`}
               >
                 <span className="text-[14px] font-semibold truncate text-paper-ink">
-                  {getNoteDisplayTitle(note.path)}
+                  {getNoteDisplayTitle(note.path, note.content)}
                 </span>
                 {isPinned && <Star className="w-3 h-3 text-paper-accent fill-current shrink-0" />}
               </button>
@@ -555,7 +552,7 @@ export const Editor: React.FC<EditorProps> = ({
                 </span>
               )}
               <span className="text-[13.5px] font-semibold truncate text-paper-ink/90 group-hover:text-paper-accent transition-colors">
-                {getNoteDisplayTitle(note.path)}
+                {getNoteDisplayTitle(note.path, note.content)}
               </span>
             </button>
           )}
@@ -822,7 +819,7 @@ export const Editor: React.FC<EditorProps> = ({
       {/* Action Sheet */}
       {actionSheetOpen && (
         <ActionSheet
-          title={getNoteDisplayTitle(note.path)}
+          title={getNoteDisplayTitle(note.path, note.content)}
           isPinned={isPinned}
           hasGitHubConfig={!!githubConfig}
           isSyncing={isSyncing}

@@ -38,6 +38,7 @@ interface SidebarProps {
   onOpenCommandPalette: () => void;
   onSync: () => void;
   onOpenSettings: () => void;
+  onCloseMobile?: () => void;
 }
 
 function buildTree(notes: NoteRecord[], customFolders: string[]): FolderTreeNode[] {
@@ -75,7 +76,7 @@ function buildTree(notes: NoteRecord[], customFolders: string[]): FolderTreeNode
   for (const note of notes) {
     const parts = note.path.split('/');
     const fileNode: FolderTreeNode = {
-      name: getNoteDisplayTitle(note.path),
+      name: getNoteDisplayTitle(note.path, note.content),
       path: note.path,
       type: 'file',
       note,
@@ -135,6 +136,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenCommandPalette,
   onSync,
   onOpenSettings,
+  onCloseMobile,
 }) => {
   const [query, setQuery] = useState('');
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -534,7 +536,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[15px] font-semibold truncate text-paper-ink">
-                        {getNoteDisplayTitle(note.path)}
+                        {getNoteDisplayTitle(note.path, note.content)}
                       </span>
                       {renderStatusDot(note)}
                     </div>
@@ -564,7 +566,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[15px] font-semibold truncate text-paper-ink">
-                            {getNoteDisplayTitle(note.path)}
+                            {getNoteDisplayTitle(note.path, note.content)}
                           </span>
                           {renderStatusDot(note)}
                         </div>
@@ -641,6 +643,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <Plus className="w-3.5 h-3.5" />
             <span>新建</span>
           </button>
+          {onCloseMobile && (
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              className="md:hidden w-8 h-8 flex items-center justify-center rounded-lg text-paper-muted hover:bg-paper-sub"
+              aria-label="关闭目录"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -729,7 +741,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[13px] font-medium truncate">
-                        {getNoteDisplayTitle(note.path)}
+                        {getNoteDisplayTitle(note.path, note.content)}
                       </span>
                       {renderStatusDot(note)}
                     </div>
@@ -763,7 +775,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <Star className="w-3 h-3 text-paper-accent fill-current shrink-0" />
-                        <span className="truncate">{getNoteDisplayTitle(note.path)}</span>
+                        <span className="truncate">{getNoteDisplayTitle(note.path, note.content)}</span>
                       </div>
                       {renderStatusDot(note)}
                     </button>

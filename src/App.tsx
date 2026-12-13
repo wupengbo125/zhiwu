@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FolderOpen, PenLine, User } from 'lucide-react';
+import { FolderOpen, Plus, User } from 'lucide-react';
 import type { GitHubConfig, NoteRecord } from './types';
 import {
   clearAllNotes,
@@ -9,7 +9,12 @@ import {
   saveNote,
 } from './lib/db';
 import { syncWithGitHub } from './lib/sync';
-import { extractHeadings } from './lib/markdown';
+import {
+  extractFirstLineTitle,
+  extractHeadings,
+  isAutoDraftPath,
+  sanitizeFileName,
+} from './lib/markdown';
 import {
   DEFAULT_TYPOGRAPHY,
   getSkinOption,
@@ -33,10 +38,7 @@ const TYPO_KEY = 'zhiwu_typo_v1';
 const PINNED_KEY = 'zhiwu_pinned_paths_v1';
 const LAST_OPEN_KEY = 'zhiwu_last_open_path_v1';
 const SPIRIT_KEY = 'zhiwu_spirit_v1';
-const SPIRIT_VISIBLE_KEY = 'zhiwu_spirit_visible_v1';
 const FOLDERS_KEY = 'zhiwu_folders_v1';
-
-type MobileScreen = 'library' | 'note' | 'me';
 
 const WELCOME_NOTE: NoteRecord = {
   path: '欢迎来到纸坞.md',
@@ -46,9 +48,9 @@ const WELCOME_NOTE: NoteRecord = {
 
 ## 常用操作
 - [ ] 在「我的 → GitHub 同步」填入 \`wupengbo125/zhiwu-notes\` 和 Token
-- [ ] 电脑端按 \`⌘K\` / \`Ctrl+K\` 快速搜索，按 \`⌘S\` / \`Ctrl+S\` 立即同步
+- [ ] 点底部「目录」或从屏幕左边缘右滑，拉出左侧目录抽屉
+- [ ] 点底部中间「+」直接打开空白页，第一行自动作为标题
 - [ ] 编辑时支持直接粘贴截图，自动存到仓库 \`assets/\` 目录
-- [ ] 阅读模式下可直接点击上方待办方框打勾
 `,
   updatedAt: Date.now(),
   status: 'local-only',
@@ -85,12 +87,6 @@ function loadSkin(): SkinKey {
 function loadSpirit(): SpiritKey {
   const saved = localStorage.getItem(SPIRIT_KEY);
   return getSpiritOption(saved || 'mycat').key;
-}
-
-function loadSpiritVisible(): boolean {
-  const saved = localStorage.getItem(SPIRIT_VISIBLE_KEY);
-  if (saved === '0') return false;
-  return true;
 }
 
 function loadCustomFolders(): string[] {
@@ -135,14 +131,16 @@ export default function App() {
   const [activePath, setActivePath] = useState<string | null>(null);
   const [activeFolder, setActiveFolder] = useState<string | null>(null);
   const [mode, setMode] = useState<EditorMode>('read');
-  const [mobileScreen, setMobileScreen] = useState<MobileScreen>('library');
+
+  // Mobile navigation: note view is default, left slide-out drawer for 目录, full-screen view for 我的
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [mobileMeOpen, setMobileMeOpen] = useState(false);
 
   const [config, setConfig] = useState<GitHubConfig | null>(() => loadConfig());
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => loadThemeMode());
   const [skin, setSkin] = useState<SkinKey>(() => loadSkin());
   const [typography, setTypography] = useState<TypographyPrefs>(() => loadTypography());
   const [spirit, setSpirit] = useState<SpiritKey>(() => loadSpirit());
-  const [spiritVisible, setSpiritVisible] = useState<boolean>(() => loadSpiritVisible());
   const [pinnedPaths, setPinnedPaths] = useState<Set<string>>(() => loadPinned());
 
   const [isSyncing, setIsSyncing] = useState(false);
@@ -208,10 +206,6 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(SPIRIT_KEY, spirit);
   }, [spirit]);
-
-  useEffect(() => {
-    localStorage.setItem(SPIRIT_VISIBLE_KEY, spiritVisible ? '1' : '0');
-  }, [spiritVisible]);
 
   useEffect(() => {
     localStorage.setItem(FOLDERS_KEY, JSON.stringify(customFolders));
@@ -343,18 +337,101 @@ export default function App() {
     }, 4500);
   }, [config, runSync]);
 
-  const handleSelectNote = (path: string) => {
+  const handleRenameNote = useCallback(
+    async (oldPath: string, newPath: string, silent = false) => {
+      if (notes.some((n) => n.path === newPath && n.status !== 'deleted')) {
+        if (!silent) showToast('已存在同名笔记，请换个名字');
+        return;
+      }
+      const existing = notes.find((n) => n.path === oldPath);
+      if (!existing) return;
+
+      if (existing.sha) {
+        await saveNote({
+          ...existing,
+          status: 'deleted',
+          updatedAt: Date.now(),
+        });
+      } else {
+        await removeNoteRecord(oldPath);
+      }
+
+      const moved: NoteRecord = {
+        path: newPath,
+        content: existing.content,
+        updatedAt: Date.now(),
+        status: 'local-only',
+      };
+      await saveNote(moved);
+
+      if (pinnedPaths.has(oldPath)) {
+        const next = new Set(pinnedPaths);
+        next.delete(oldPath);
+        next.add(newPath);
+        setPinnedPaths(next);
+        localStorage.setItem(PINNED_KEY, JSON.stringify([...next]));
+      }
+
+      await reloadFromDB(newPath);
+      setActiveFolder(getFolderOfPath(newPath));
+      localStorage.setItem(LAST_OPEN_KEY, newPath);
+      scheduleAutoSync();
+    },
+    [notes, pinnedPaths, reloadFromDB, scheduleAutoSync, showToast]
+  );
+
+  // If current note is an auto-created blank draft (`未命名-xxx.md`) and user typed a first line,
+  // silently rename its file to match the first line!
+  const finalizeAutoTitleIfNeeded = useCallback(
+    async (path: string | null) => {
+      if (!path || !isAutoDraftPath(path)) return;
+      const note = notes.find((n) => n.path === path && n.status !== 'deleted');
+      if (!note) return;
+      const firstLine = extractFirstLineTitle(note.content);
+      if (!firstLine) return;
+      const safeName = sanitizeFileName(firstLine);
+      if (!safeName) return;
+
+      const folder = getFolderOfPath(path);
+      const baseCandidate = folder ? `${folder}/${safeName}.md` : `${safeName}.md`;
+      let candidate = baseCandidate;
+      let idx = 1;
+      while (
+        candidate !== path &&
+        notes.some((n) => n.path === candidate && n.status !== 'deleted')
+      ) {
+        candidate = baseCandidate.replace(/\.md$/, `-${idx++}.md`);
+      }
+      if (candidate !== path) {
+        await handleRenameNote(path, candidate, true);
+      }
+    },
+    [notes, handleRenameNote]
+  );
+
+  const handleSelectNote = async (path: string) => {
+    if (activePath && activePath !== path) {
+      await finalizeAutoTitleIfNeeded(activePath);
+    }
     setActivePath(path);
     setActiveFolder(getFolderOfPath(path));
     localStorage.setItem(LAST_OPEN_KEY, path);
+    setMobileDrawerOpen(false);
+    setMobileMeOpen(false);
     if (window.innerWidth < 768) {
       setMode('read');
-      setMobileScreen('note');
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     }
   };
 
-  const createNoteAtPath = async (rawPath: string, titleHeading?: string) => {
+  const handleChangeMode = async (nextMode: EditorMode) => {
+    if (mode === 'write' && nextMode !== 'write') {
+      await finalizeAutoTitleIfNeeded(activePath);
+    }
+    setMode(nextMode);
+  };
+
+  const createNoteAtPath = async (rawPath: string, initialContent = '') => {
     const cleaned = rawPath.trim().replace(/^\/+|\/+$/g, '');
     const withExt = /\.(md|markdown|txt)$/i.test(cleaned) ? cleaned : `${cleaned}.md`;
     let candidate = withExt;
@@ -362,12 +439,10 @@ export default function App() {
     while (notes.some((item) => item.path === candidate && item.status !== 'deleted')) {
       candidate = withExt.replace(/(\.[^.]+)$/, `-${n++}$1`);
     }
-    const heading =
-      titleHeading || candidate.split('/').pop()!.replace(/\.(md|markdown|txt)$/i, '');
 
     const newNote: NoteRecord = {
       path: candidate,
-      content: `# ${heading}\n\n`,
+      content: initialContent,
       updatedAt: Date.now(),
       status: 'local-only',
     };
@@ -375,23 +450,23 @@ export default function App() {
     await reloadFromDB(candidate);
     localStorage.setItem(LAST_OPEN_KEY, candidate);
     setMode('write');
-    setMobileScreen('note');
+    setMobileDrawerOpen(false);
+    setMobileMeOpen(false);
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     scheduleAutoSync();
   };
 
+  // Instant blank note: zero default timestamp, cursor ready to type immediately!
   const handleCreateNote = async (explicitFolder?: string) => {
+    if (activePath) {
+      await finalizeAutoTitleIfNeeded(activePath);
+    }
     const targetFolder = explicitFolder ?? activeFolder ?? getFolderOfPath(activePath);
-    const now = new Date();
-    const baseName = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
-      now.getDate()
-    ).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}${String(
-      now.getMinutes()
-    ).padStart(2, '0')}`;
     const prefix = targetFolder ? `${targetFolder}/` : '';
-    await createNoteAtPath(`${prefix}${baseName}.md`, baseName);
+    const tempName = `未命名-${Date.now()}.md`;
+    await createNoteAtPath(`${prefix}${tempName}`, '');
     if (targetFolder) {
-      showToast(`已在「${targetFolder}」下新建笔记`);
+      showToast(`已在「${targetFolder}」下新建`);
     }
   };
 
@@ -422,46 +497,6 @@ export default function App() {
     scheduleAutoSync();
   };
 
-  const handleRenameNote = async (oldPath: string, newPath: string) => {
-    if (notes.some((n) => n.path === newPath && n.status !== 'deleted')) {
-      showToast('已存在同名笔记，请换个名字');
-      return;
-    }
-    const existing = notes.find((n) => n.path === oldPath);
-    if (!existing) return;
-
-    if (existing.sha) {
-      await saveNote({
-        ...existing,
-        status: 'deleted',
-        updatedAt: Date.now(),
-      });
-    } else {
-      await removeNoteRecord(oldPath);
-    }
-
-    const moved: NoteRecord = {
-      path: newPath,
-      content: existing.content,
-      updatedAt: Date.now(),
-      status: 'local-only',
-    };
-    await saveNote(moved);
-
-    if (pinnedPaths.has(oldPath)) {
-      const next = new Set(pinnedPaths);
-      next.delete(oldPath);
-      next.add(newPath);
-      setPinnedPaths(next);
-      localStorage.setItem(PINNED_KEY, JSON.stringify([...next]));
-    }
-
-    await reloadFromDB(newPath);
-    setActiveFolder(getFolderOfPath(newPath));
-    localStorage.setItem(LAST_OPEN_KEY, newPath);
-    scheduleAutoSync();
-  };
-
   const handleDeleteNote = async (path: string) => {
     const existing = notes.find((n) => n.path === path);
     if (!existing) return;
@@ -481,7 +516,6 @@ export default function App() {
       localStorage.setItem(PINNED_KEY, JSON.stringify([...next]));
     }
     await reloadFromDB(null);
-    setMobileScreen('library');
     showToast('已删除笔记');
     scheduleAutoSync();
   };
@@ -609,12 +643,12 @@ export default function App() {
     }
   };
 
-  const spiritSceneKey = `${mobileScreen}:${settingsOpen ? 'modal' : 'main'}:${mode}`;
+  const spiritSceneKey = `${mobileMeOpen ? 'me' : 'note'}:${mobileDrawerOpen ? 'drawer' : 'closed'}:${settingsOpen ? 'modal' : 'main'}:${mode}`;
 
   return (
     <div className="min-h-[100dvh] md:h-[100dvh] md:overflow-hidden flex w-full zhiwu-backdrop text-paper-ink">
       {/* ====================================================================
-          DESKTOP WORKSPACE (md and up)
+          DESKTOP SIDEBAR (md and up)
           ==================================================================== */}
       {showDesktopSidebar && (
         <div className="hidden md:block w-64 lg:w-72 shrink-0 h-full">
@@ -641,37 +675,52 @@ export default function App() {
       )}
 
       {/* ====================================================================
-          MOBILE LAYER-1: 目录 (library)
+          MOBILE LEFT SLIDE-OUT DIRECTORY DRAWER (点左下角「目录」或左边缘右滑拉出)
           ==================================================================== */}
-      {mobileScreen === 'library' && (
-        <div className="md:hidden flex-1 flex w-full">
-          <Sidebar
-            notes={notes}
-            customFolders={customFolders}
-            activePath={activePath}
-            activeFolder={activeFolder}
-            pinnedPaths={pinnedPaths}
-            config={config}
-            isSyncing={isSyncing}
-            syncStatusText={syncStatusText}
-            lastSyncedAt={lastSyncedAt}
-            isOnline={isOnline}
-            isMobileHome
-            onSelectNote={handleSelectNote}
-            onSelectFolder={setActiveFolder}
-            onCreateNote={handleCreateNote}
-            onCreateFolder={handleCreateFolder}
-            onOpenCommandPalette={() => setPaletteOpen(true)}
-            onSync={() => runSync(undefined, false)}
-            onOpenSettings={() => setMobileScreen('me')}
-          />
+      {mobileDrawerOpen && (
+        <div
+          className="fixed inset-0 z-50 md:hidden flex"
+          onClick={() => setMobileDrawerOpen(false)}
+        >
+          <div className="fixed inset-0 bg-black/40 transition-opacity" />
+          <div
+            className="relative z-10 w-[82vw] max-w-[320px] h-full shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Sidebar
+              notes={notes}
+              customFolders={customFolders}
+              activePath={activePath}
+              activeFolder={activeFolder}
+              pinnedPaths={pinnedPaths}
+              config={config}
+              isSyncing={isSyncing}
+              syncStatusText={syncStatusText}
+              lastSyncedAt={lastSyncedAt}
+              isOnline={isOnline}
+              onSelectNote={handleSelectNote}
+              onSelectFolder={setActiveFolder}
+              onCreateNote={handleCreateNote}
+              onCreateFolder={handleCreateFolder}
+              onOpenCommandPalette={() => {
+                setMobileDrawerOpen(false);
+                setPaletteOpen(true);
+              }}
+              onSync={() => runSync(undefined, false)}
+              onOpenSettings={() => {
+                setMobileDrawerOpen(false);
+                setMobileMeOpen(true);
+              }}
+              onCloseMobile={() => setMobileDrawerOpen(false)}
+            />
+          </div>
         </div>
       )}
 
       {/* ====================================================================
-          MOBILE LAYER-1: 我的 (me)
+          MOBILE: 我的页面 (me)
           ==================================================================== */}
-      {mobileScreen === 'me' && (
+      {mobileMeOpen && (
         <div className="md:hidden flex-1 flex flex-col min-h-[100dvh] w-full">
           <header className="fixed top-0 left-0 right-0 z-40 zhiwu-mobile-header">
             <div className="px-5 pb-2.5 flex items-center justify-between min-h-[44px]">
@@ -688,13 +737,11 @@ export default function App() {
               skin={skin}
               typography={typography}
               spirit={spirit}
-              spiritVisible={spiritVisible}
               canInstallPwa={!!installPrompt}
               onChangeThemeMode={setThemeMode}
               onChangeSkin={setSkin}
               onChangeTypography={setTypography}
               onChangeSpirit={setSpirit}
-              onToggleSpiritVisible={setSpiritVisible}
               onInstallPwa={handleInstallPwa}
               onSaveConfig={handleSaveConfig}
               onDisconnect={handleDisconnect}
@@ -705,9 +752,9 @@ export default function App() {
       )}
 
       {/* ====================================================================
-          MAIN EDITOR
+          MAIN EDITOR (Always visible on Desktop; visible on Mobile unless 我的 is open)
           ==================================================================== */}
-      <div className={`${mobileScreen === 'note' ? 'flex' : 'hidden md:flex'} flex-1 min-w-0`}>
+      <div className={`${mobileMeOpen ? 'hidden md:flex' : 'flex'} flex-1 min-w-0`}>
         <Editor
           note={activeNote}
           mode={mode}
@@ -720,19 +767,15 @@ export default function App() {
           onToggleDesktopSidebar={() => setShowDesktopSidebar((v) => !v)}
           onToggleToc={() => setShowToc((v) => !v)}
           onTogglePin={handleTogglePin}
-          onChangeMode={setMode}
+          onChangeMode={handleChangeMode}
           onChangeContent={handleChangeContent}
           onRenameNote={handleRenameNote}
           onDeleteNote={handleDeleteNote}
           onResolveConflict={handleResolveConflict}
-          onBackToLibrary={() => {
-            setMode('read');
-            setMobileScreen('library');
-            window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-          }}
+          onBackToLibrary={() => setMobileDrawerOpen(true)}
           onOpenSettings={() => {
             if (window.innerWidth < 768) {
-              setMobileScreen('me');
+              setMobileMeOpen(true);
               window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
             } else {
               setSettingsOpen(true);
@@ -755,69 +798,65 @@ export default function App() {
       )}
 
       {/* ====================================================================
-          MOBILE LAYER-1 FLOATING BAR: 轻胶囊导航 (目录 | 我的) + 独立圆形写字键
+          MOBILE FLOATING 3-KEY DOCK (目录 | + | 我的)
+          Hidden while typing in write mode or when left drawer is open
           ==================================================================== */}
-      {mobileScreen !== 'note' && (
+      {!mobileDrawerOpen && (mobileMeOpen || mode !== 'write') && (
         <nav
-          className="md:hidden fixed bottom-0 left-0 right-0 z-40 px-5 pointer-events-none flex items-center justify-between gap-3 max-w-[420px] mx-auto"
-          style={{ paddingBottom: 'max(16px, env(safe-area-inset-bottom, 0px))' }}
+          className="md:hidden fixed bottom-0 left-1/2 -translate-x-1/2 z-40 w-full max-w-[380px] px-4 pointer-events-none"
+          style={{ paddingBottom: 'max(14px, env(safe-area-inset-bottom, 0px))' }}
         >
           <div
             data-spirit-perch="dock"
-            className="zhiwu-mobile-dock pointer-events-auto flex-1 grid grid-cols-2 gap-1 p-1.5 rounded-full"
+            className="zhiwu-mobile-dock pointer-events-auto grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl"
           >
             <button
               type="button"
               onClick={() => {
-                setMobileScreen('library');
-                window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+                setMobileMeOpen(false);
+                setMobileDrawerOpen(true);
               }}
-              className={`h-[42px] rounded-full flex items-center justify-center gap-1.5 text-[13.5px] transition-colors ${
-                mobileScreen === 'library'
-                  ? 'bg-paper-sub text-paper-ink font-semibold'
-                  : 'text-paper-muted font-medium active:bg-paper-sub/70'
-              }`}
+              className="min-h-[44px] rounded-xl flex items-center justify-center gap-1.5 text-[13.5px] text-paper-ink font-medium active:bg-paper-sub transition"
             >
-              <FolderOpen className="w-4 h-4" />
+              <FolderOpen className="w-4 h-4 text-paper-muted" />
               <span>目录</span>
             </button>
 
             <button
               type="button"
+              onClick={() => handleCreateNote()}
+              className="btn-primary min-h-[44px] flex items-center justify-center"
+              aria-label="新建笔记"
+              data-spirit-perch="fab"
+            >
+              <Plus className="w-5 h-5" />
+            </button>
+
+            <button
+              type="button"
               onClick={() => {
-                setMobileScreen('me');
+                setMobileMeOpen((v) => !v);
                 window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
               }}
-              className={`h-[42px] rounded-full flex items-center justify-center gap-1.5 text-[13.5px] transition-colors ${
-                mobileScreen === 'me'
+              className={`min-h-[44px] rounded-xl flex items-center justify-center gap-1.5 text-[13.5px] transition ${
+                mobileMeOpen
                   ? 'bg-paper-sub text-paper-ink font-semibold'
-                  : 'text-paper-muted font-medium active:bg-paper-sub/70'
+                  : 'text-paper-muted font-medium active:bg-paper-sub'
               }`}
             >
               <User className="w-4 h-4" />
               <span>我的</span>
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={() => handleCreateNote()}
-            className="pointer-events-auto btn-primary w-[54px] h-[54px] !rounded-full flex items-center justify-center shrink-0"
-            style={{ boxShadow: 'var(--paper-dock-shadow)' }}
-            aria-label="新建笔记"
-            data-spirit-perch="fab"
-          >
-            <PenLine className="w-5 h-5" />
-          </button>
         </nav>
       )}
 
-      {/* Dock-anchored Spirit Companion */}
+      {/* Full-screen Roaming Spirit Companion */}
       <FloatingSpirit
         spirit={spirit}
-        visible={spiritVisible}
+        visible={true}
         sceneKey={spiritSceneKey}
-        quietMode={mobileScreen === 'note'}
+        quietMode={!mobileMeOpen && mode === 'write'}
       />
 
       {/* Quick Search Palette (Cmd/Ctrl + K) */}
@@ -826,7 +865,7 @@ export default function App() {
           notes={notes}
           pinnedPaths={pinnedPaths}
           onSelectNote={handleSelectNote}
-          onCreateNoteWithName={(name) => createNoteAtPath(name, name)}
+          onCreateNoteWithName={(name) => createNoteAtPath(name, `# ${name}\n\n`)}
           onClose={() => setPaletteOpen(false)}
         />
       )}
@@ -839,13 +878,11 @@ export default function App() {
           skin={skin}
           typography={typography}
           spirit={spirit}
-          spiritVisible={spiritVisible}
           canInstallPwa={!!installPrompt}
           onChangeThemeMode={setThemeMode}
           onChangeSkin={setSkin}
           onChangeTypography={setTypography}
           onChangeSpirit={setSpirit}
-          onToggleSpiritVisible={setSpiritVisible}
           onInstallPwa={handleInstallPwa}
           onSaveConfig={handleSaveConfig}
           onDisconnect={handleDisconnect}

@@ -26,13 +26,11 @@ export interface SettingsContentProps {
   skin: SkinKey;
   typography: TypographyPrefs;
   spirit: SpiritKey;
-  spiritVisible: boolean;
   canInstallPwa: boolean;
   onChangeThemeMode: (mode: ThemeMode) => void;
   onChangeSkin: (skin: SkinKey) => void;
   onChangeTypography: (next: TypographyPrefs) => void;
   onChangeSpirit: (spirit: SpiritKey) => void;
-  onToggleSpiritVisible: (visible: boolean) => void;
   onInstallPwa: () => void;
   onSaveConfig: (config: GitHubConfig) => Promise<void>;
   onDisconnect: () => void;
@@ -46,13 +44,11 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
   skin,
   typography,
   spirit,
-  spiritVisible,
   canInstallPwa,
   onChangeThemeMode,
   onChangeSkin,
   onChangeTypography,
   onChangeSpirit,
-  onToggleSpiritVisible,
   onInstallPwa,
   onSaveConfig,
   onDisconnect,
@@ -258,20 +254,7 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
 
           {/* Spirit Companion Picker */}
           <div className="pt-3 border-t border-paper-border space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-paper-muted">全屏灵宠</span>
-              <button
-                type="button"
-                onClick={() => onToggleSpiritVisible(!spiritVisible)}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
-                  spiritVisible
-                    ? 'border-paper-accent bg-paper-accentSoft text-paper-ink'
-                    : 'border-paper-border bg-paper-sub text-paper-muted'
-                }`}
-              >
-                {spiritVisible ? '已开启' : '已隐藏'}
-              </button>
-            </div>
+            <span className="text-xs font-semibold text-paper-muted block">灵宠</span>
 
             <div data-spirit-perch="card" className="grid grid-cols-4 gap-1.5">
               {SPIRIT_OPTIONS.map((opt) => {
@@ -282,7 +265,6 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
                     type="button"
                     onClick={() => {
                       onChangeSpirit(opt.key);
-                      if (!spiritVisible) onToggleSpiritVisible(true);
                     }}
                     className={`flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl border transition-all ${
                       active

@@ -50,19 +50,16 @@ export function extractHeadings(md: string): HeadingItem[] {
  * - one-click copy button on every fenced code block
  */
 export function renderMarkdown(md: string): string {
-  // Support ==highlighted text== outside fenced code blocks
   const preprocessed = (md || '').replace(/==([^=\n]+)==/g, '<mark>$1</mark>');
   const raw = marked.parse(preprocessed, { async: false }) as string;
   let safe = sanitizeHtml(raw);
 
-  // Inject sequential heading anchor IDs for TOC jumping
   let hIdx = 0;
   safe = safe.replace(/<h([1-3])>([\s\S]*?)<\/h\1>/gi, (_m, level: string, inner: string) => {
     const id = `zhiwu-h-${hIdx++}`;
     return `<h${level} id="${id}">${inner}</h${level}>`;
   });
 
-  // Tag task-list checkboxes for click-to-toggle in Reading Mode
   let taskIdx = 0;
   safe = safe.replace(
     /<input\s+([^>]*?)type="checkbox"([^>]*?)>/gi,
@@ -73,7 +70,6 @@ export function renderMarkdown(md: string): string {
     }
   );
 
-  // Wrap <pre><code> blocks with a one-click Copy button
   safe = safe.replace(
     /<pre><code([\s\S]*?)<\/code><\/pre>/gi,
     '<div class="zhiwu-code-wrap"><button type="button" class="zhiwu-code-copy" data-copy-code="1">复制</button><pre><code$1</code></pre></div>'
@@ -91,18 +87,55 @@ export function toggleMarkdownTask(md: string, targetIndex: number): string {
   });
 }
 
-export function getNoteDisplayTitle(path: string): string {
+export function isAutoDraftPath(path: string): boolean {
+  const base = (path.split('/').pop() || path).replace(/\.(md|markdown|txt)$/i, '');
+  return /^未命名-\d+$/.test(base) || /^_draft-\d+$/.test(base);
+}
+
+export function extractFirstLineTitle(content: string): string | null {
+  const lines = (content || '').split('\n');
+  for (const raw of lines) {
+    const cleaned = raw
+      .trim()
+      .replace(/^#+\s*/, '')
+      .replace(/^[-*+]\s+(\[[ xX]\]\s+)?/, '')
+      .replace(/^>\s*/, '')
+      .replace(/[*_`~[\]]/g, '')
+      .trim();
+    if (cleaned) {
+      return cleaned.slice(0, 42);
+    }
+  }
+  return null;
+}
+
+export function sanitizeFileName(title: string): string {
+  return title
+    .replace(/[\\/:*?"<>|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 40);
+}
+
+export function getNoteDisplayTitle(path: string, content?: string): string {
+  if (content !== undefined && isAutoDraftPath(path)) {
+    const first = extractFirstLineTitle(content);
+    return first || '未命名笔记';
+  }
   const base = path.split('/').pop() || path;
   return base.replace(/\.(md|markdown|txt)$/i, '');
 }
 
 export function getNotePreview(content: string): string {
-  const lines = content
+  const lines = (content || '')
     .split('\n')
     .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith('#') && !l.startsWith('---') && !l.startsWith('```'));
-  const first = (lines[0] || '').replace(/[*_`~[\]()>]/g, '').trim();
-  return first.slice(0, 64) || '空白笔记';
+    .filter((l) => l && !l.startsWith('---') && !l.startsWith('```'));
+  if (lines.length === 0) return '空白笔记';
+  // If first line is a heading or the only title line, prefer the second line as preview
+  const candidate = lines.length > 1 ? lines[1] : lines[0];
+  const cleaned = candidate.replace(/^#+\s*/, '').replace(/[*_`~[\]()>]/g, '').trim();
+  return cleaned.slice(0, 64) || '空白笔记';
 }
 
 export function estimateReadingMinutes(content: string): number {
