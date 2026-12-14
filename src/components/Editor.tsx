@@ -139,10 +139,39 @@ export const Editor: React.FC<EditorProps> = ({
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
   const [viewportBox, setViewportBox] = useState<{ top: number; height: number } | null>(null);
+  const mobileHeaderRef = useRef<HTMLElement>(null);
+  const [showMobileHeaderTitle, setShowMobileHeaderTitle] = useState(true);
 
   const isCode = note ? isCodeFile(note.path) : false;
   const isEditing = mode === 'write' || mode === 'split';
   const isMobileWrite = isMobile && mode === 'write';
+
+  // 移动端阅读态：正文存在 <h1> 时，首屏隐藏顶栏重复标题，滚动越过 <h1> 后平滑淡入
+  useEffect(() => {
+    if (!isMobile || mode !== 'read' || isCode || !note) {
+      setShowMobileHeaderTitle(true);
+      return;
+    }
+
+    const update = () => {
+      const h1 = previewRef.current?.querySelector('h1');
+      if (!h1) {
+        setShowMobileHeaderTitle(true);
+        return;
+      }
+      const headerBottom = mobileHeaderRef.current?.getBoundingClientRect().bottom ?? 60;
+      setShowMobileHeaderTitle(h1.getBoundingClientRect().bottom <= headerBottom + 4);
+    };
+
+    const rafId = requestAnimationFrame(update);
+    window.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+    };
+  }, [isMobile, mode, isCode, note?.path, note?.content]);
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 767px)');
@@ -622,6 +651,7 @@ export const Editor: React.FC<EditorProps> = ({
           In write mode: static flex header inside the locked visualViewport box.
           ==================================================================== */}
       <header
+        ref={mobileHeaderRef}
         className={`md:hidden z-30 zhiwu-mobile-header ${
           isMobileWrite ? 'shrink-0' : 'fixed top-0 left-0 right-0'
         }`}
@@ -668,7 +698,13 @@ export const Editor: React.FC<EditorProps> = ({
               <button
                 type="button"
                 onClick={startRename}
-                className="min-w-0 truncate py-1 px-0.5 flex items-center gap-1.5 text-left"
+                className={`min-w-0 truncate py-1 px-0.5 flex items-center gap-1.5 text-left transition-[opacity,transform] duration-200 ${
+                  showMobileHeaderTitle
+                    ? 'opacity-100 translate-y-0'
+                    : 'opacity-0 translate-y-1 pointer-events-none'
+                }`}
+                aria-hidden={!showMobileHeaderTitle}
+                tabIndex={showMobileHeaderTitle ? 0 : -1}
                 title={syncBadgeLabel}
               >
                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${syncDotClass}`} />
