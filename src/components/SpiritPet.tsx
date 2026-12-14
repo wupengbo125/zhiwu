@@ -872,17 +872,17 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 pointer-events-none z-[60]" aria-hidden="true">
-      <div
-        className="absolute top-0 left-0 pointer-events-auto cursor-pointer select-none will-change-transform"
-        style={{
-          width: petSize,
-          height: petSize,
-          transform: `translate3d(${render.x.toFixed(1)}px, ${render.y.toFixed(1)}px, 0)`,
-        }}
-        onClick={handleTap}
-        title={`${opt.label}（点一下换个地方）`}
-      >
+    <div
+      className="fixed top-0 left-0 z-[60] pointer-events-auto cursor-pointer select-none will-change-transform"
+      aria-hidden="true"
+      style={{
+        width: petSize,
+        height: petSize,
+        transform: `translate3d(${render.x.toFixed(1)}px, ${render.y.toFixed(1)}px, 0)`,
+      }}
+      onClick={handleTap}
+      title={`${opt.label}（点一下换个地方）`}
+    >
         <div
           className="absolute left-1/2 bottom-[3px] -translate-x-1/2 rounded-full pointer-events-none"
           style={{
@@ -894,15 +894,14 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
             transform: `translateX(-50%) scale(${render.shadowScale.toFixed(2)})`,
           }}
         />
-        <SpiritSprite
-          spirit={spirit}
-          row={render.row}
-          col={render.frame}
-          size={petSize}
-          facing={render.facing}
-          tiltDeg={render.tilt}
-        />
-      </div>
+      <SpiritSprite
+        spirit={spirit}
+        row={render.row}
+        col={render.frame}
+        size={petSize}
+        facing={render.facing}
+        tiltDeg={render.tilt}
+      />
     </div>
   );
 };
