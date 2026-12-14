@@ -67,6 +67,7 @@ interface EditorProps {
   onChangeMode: (mode: EditorMode) => void;
   onChangeContent: (path: string, content: string) => Promise<void> | void;
   flushDraftRef?: React.MutableRefObject<(() => Promise<string | null>) | null>;
+  discardDraftRef?: React.MutableRefObject<(() => void) | null>;
   availableFolders: string[];
   onCreateNote: () => void;
   onRenameNote: (oldPath: string, newPath: string) => Promise<void>;
@@ -108,6 +109,7 @@ export const Editor: React.FC<EditorProps> = ({
   onChangeMode,
   onChangeContent,
   flushDraftRef,
+  discardDraftRef,
   availableFolders,
   onCreateNote,
   onRenameNote,
@@ -424,6 +426,25 @@ export const Editor: React.FC<EditorProps> = ({
     };
   }, [flushDraft, flushDraftRef]);
 
+  const discardDraft = useCallback(() => {
+    if (splitDebounceRef.current) {
+      window.clearTimeout(splitDebounceRef.current);
+      splitDebounceRef.current = null;
+    }
+    dirtyRef.current = false;
+    if (note && isEditing) {
+      syncDomFromContent(note.content, isCode);
+    }
+  }, [note, isEditing, isCode, syncDomFromContent]);
+
+  useEffect(() => {
+    if (!discardDraftRef) return;
+    discardDraftRef.current = discardDraft;
+    return () => {
+      discardDraftRef.current = null;
+    };
+  }, [discardDraft, discardDraftRef]);
+
   const markDraftDirty = useCallback(() => {
     dirtyRef.current = true;
     const full = getCurrentDraftFullContent();
@@ -436,6 +457,12 @@ export const Editor: React.FC<EditorProps> = ({
       }, 220);
     }
   }, [getCurrentDraftFullContent, mode]);
+
+  useEffect(() => {
+    if (mode === 'split' && note) {
+      setSplitPreviewContent(getCurrentDraftFullContent());
+    }
+  }, [mode, note?.path, getCurrentDraftFullContent]);
 
   useEffect(() => {
     return () => {
@@ -1226,24 +1253,27 @@ export const Editor: React.FC<EditorProps> = ({
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={onSync}
+              onClick={async () => {
+                await flushDraft();
+                onSync();
+              }}
               className="btn-primary px-2.5 py-1 font-medium"
             >
               重试
             </button>
             <button
               type="button"
-              onClick={() => onResolveSyncIssue(note.path, 'force-push')}
+              onClick={async () => {
+                await flushDraft();
+                onResolveSyncIssue(note.path, 'force-push');
+              }}
               className="btn-ghost px-2.5 py-1 font-medium"
             >
               覆盖云端
             </button>
             <button
               type="button"
-              onClick={() => {
-                dirtyRef.current = false;
-                onResolveSyncIssue(note.path, 'use-remote');
-              }}
+              onClick={() => onResolveSyncIssue(note.path, 'use-remote')}
               className="btn-ghost px-2.5 py-1 font-medium"
             >
               采用云端
@@ -1266,7 +1296,10 @@ export const Editor: React.FC<EditorProps> = ({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => onResolveConflict(note.path, 'keep-local')}
+              onClick={async () => {
+                await flushDraft();
+                onResolveConflict(note.path, 'keep-local');
+              }}
               className="btn-primary px-2.5 py-1 font-medium"
             >
               保留当前
@@ -1274,7 +1307,7 @@ export const Editor: React.FC<EditorProps> = ({
             <button
               type="button"
               onClick={() => {
-                dirtyRef.current = false;
+                discardDraft();
                 onResolveConflict(note.path, 'use-remote');
               }}
               className="btn-ghost px-2.5 py-1 font-medium"
@@ -1283,7 +1316,11 @@ export const Editor: React.FC<EditorProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => onResolveConflict(note.path, 'save-both')}
+              onClick={async () => {
+                await flushDraft();
+                dirtyRef.current = false;
+                onResolveConflict(note.path, 'save-both');
+              }}
               className="btn-ghost px-2.5 py-1 font-medium"
             >
               保留两份

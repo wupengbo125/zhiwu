@@ -129,4 +129,46 @@ describe('WorkspaceStore', () => {
     expect(res).toBeNull();
     expect((await store.getNote('one/gone.md', 'repo-a'))?.status).toBe('deleted');
   });
+
+  it('inherits tombstone sha as dirty when recreating, renaming back, or relocating onto a deleted synced path', async () => {
+    const store = createMemoryStore();
+    const ws = createWorkspaceStore({ store, now: () => 900 });
+
+    // 1. Delete synced note then recreate at same path
+    await store.saveNote(
+      { path: 'one/reborn.md', content: 'v1', sha: 'sha-reborn', updatedAt: 100, status: 'synced' },
+      'ns1'
+    );
+    await ws.deleteNote('ns1', 'one/reborn.md');
+    const recreated = await ws.createNote('ns1', 'one/reborn.md', { initialContent: 'v2' });
+    expect(recreated.sha).toBe('sha-reborn');
+    expect(recreated.status).toBe('dirty');
+
+    // 2. Rename synced note away then rename back before sync
+    await store.saveNote(
+      { path: 'one/orig.md', content: 'orig', sha: 'sha-orig', updatedAt: 100, status: 'synced' },
+      'ns1'
+    );
+    await ws.renameNote('ns1', 'one/orig.md', 'one/temp.md');
+    const back = await ws.renameNote('ns1', 'one/temp.md', 'one/orig.md');
+    expect(back.ok).toBe(true);
+    expect(back.moved?.sha).toBe('sha-orig');
+    expect(back.moved?.status).toBe('dirty');
+
+    // 3. Delete folder relocating a note onto a deleted synced path in fallback folder
+    await store.saveNote(
+      { path: 'one/carry.md', content: 'old', sha: 'sha-carry', updatedAt: 100, status: 'deleted' },
+      'ns1'
+    );
+    await store.saveNote(
+      { path: 'work/carry.md', content: 'from-work', sha: 'sha-work', updatedAt: 200, status: 'synced' },
+      'ns1'
+    );
+    const delRes = await ws.deleteFolder('ns1', 'work');
+    expect(delRes.relocatedPaths.get('work/carry.md')).toBe('one/carry.md');
+    const relocated = await store.getNote('one/carry.md', 'ns1');
+    expect(relocated?.sha).toBe('sha-carry');
+    expect(relocated?.status).toBe('dirty');
+    expect(relocated?.content).toBe('from-work');
+  });
 });

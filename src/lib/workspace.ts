@@ -215,12 +215,15 @@ export function createWorkspaceStore(options: WorkspaceStoreOptions = {}): Works
     const allNotes = await store.getAllNotes(namespace);
     const occupied = allNotes.filter((n) => n.status !== 'deleted').map((n) => n.path);
     const finalPath = resolveCollisionSafePath(desired, occupied);
+    const tombstone = allNotes.find((n) => n.path === finalPath && n.status === 'deleted');
+    const inheritedSha = tombstone?.sha;
 
     const created: NoteRecord = {
       path: finalPath,
       content: createOptions.initialContent ?? '',
+      sha: inheritedSha,
       updatedAt: now(),
-      status: 'local-only',
+      status: inheritedSha ? 'dirty' : 'local-only',
     };
     await store.saveNote(created, namespace);
     return created;
@@ -240,12 +243,14 @@ export function createWorkspaceStore(options: WorkspaceStoreOptions = {}): Works
       return { ok: false, reason: 'missing' };
     }
 
+    const inheritedSha = targetExisting?.status === 'deleted' ? targetExisting.sha : undefined;
     await tombstoneOrRemove(existing, namespace);
     const moved: NoteRecord = {
       path: newPath,
       content: existing.content,
+      sha: inheritedSha,
       updatedAt: now(),
-      status: 'local-only',
+      status: inheritedSha ? 'dirty' : 'local-only',
     };
     await store.saveNote(moved, namespace);
     return { ok: true, moved };
@@ -283,6 +288,12 @@ export function createWorkspaceStore(options: WorkspaceStoreOptions = {}): Works
         .filter((n) => n.status !== 'deleted' && !affectedSet.has(n.path))
         .map((n) => n.path)
     );
+    const deletedTombstoneSha = new Map<string, string>();
+    for (const n of allNotes) {
+      if (n.status === 'deleted' && n.sha) {
+        deletedTombstoneSha.set(n.path, n.sha);
+      }
+    }
     const fallback = delOptions.fallbackFolder === undefined ? DEFAULT_FOLDER : delOptions.fallbackFolder;
 
     for (const note of affected) {
@@ -291,12 +302,16 @@ export function createWorkspaceStore(options: WorkspaceStoreOptions = {}): Works
       const target = resolveCollisionSafePath(desired, occupied);
       occupied.add(target);
 
+      const inheritedSha = deletedTombstoneSha.get(target);
+      if (inheritedSha) deletedTombstoneSha.delete(target);
+
       await store.saveNote(
         {
           path: target,
           content: note.content,
+          sha: inheritedSha,
           updatedAt: now(),
-          status: 'local-only',
+          status: inheritedSha ? 'dirty' : 'local-only',
         },
         namespace
       );

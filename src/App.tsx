@@ -393,6 +393,7 @@ export default function App() {
   const autoSyncTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const flushEditorDraftRef = useRef<(() => Promise<string | null>) | null>(null);
+  const discardEditorDraftRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 767px)');
@@ -599,6 +600,11 @@ export default function App() {
     [reloadFromDB, showToast]
   );
 
+  const handleManualSync = useCallback(async () => {
+    await flushEditorDraftRef.current?.();
+    await runSync(undefined, false);
+  }, [runSync]);
+
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -702,20 +708,39 @@ export default function App() {
     }, 4500);
   }, [config, runSync]);
 
+  const folderOrderRef = useRef(folderOrder);
+  folderOrderRef.current = folderOrder;
+  const pinnedFoldersRef = useRef(pinnedFolders);
+  pinnedFoldersRef.current = pinnedFolders;
+  const pinnedPathsRef = useRef(pinnedPaths);
+  pinnedPathsRef.current = pinnedPaths;
+  const customFoldersRef = useRef(customFolders);
+  customFoldersRef.current = customFolders;
+
   const persistWorkspaceMeta = useCallback(
     async (patch: Partial<Omit<WorkspaceMeta, 'version' | 'updatedAt'>>) => {
+      const nextFolderOrder = patch.folderOrder ?? folderOrderRef.current;
+      const nextPinnedFolders = patch.pinnedFolders ?? pinnedFoldersRef.current;
+      const nextPinnedNotes = patch.pinnedNotes ?? [...pinnedPathsRef.current];
+      const nextEmptyFolders = patch.emptyFolders ?? customFoldersRef.current;
+
+      folderOrderRef.current = nextFolderOrder;
+      pinnedFoldersRef.current = nextPinnedFolders;
+      pinnedPathsRef.current = new Set(nextPinnedNotes);
+      customFoldersRef.current = nextEmptyFolders;
+
       const nextMeta: WorkspaceMeta = {
         version: 1,
-        folderOrder: patch.folderOrder ?? folderOrder,
-        pinnedFolders: patch.pinnedFolders ?? pinnedFolders,
-        pinnedNotes: patch.pinnedNotes ?? [...pinnedPaths],
-        emptyFolders: patch.emptyFolders ?? customFolders,
+        folderOrder: nextFolderOrder,
+        pinnedFolders: nextPinnedFolders,
+        pinnedNotes: nextPinnedNotes,
+        emptyFolders: nextEmptyFolders,
         updatedAt: Date.now(),
       };
       await defaultWorkspaceStore.saveWorkspaceMeta(getActiveDbNamespace(), nextMeta);
       scheduleAutoSync();
     },
-    [folderOrder, pinnedFolders, pinnedPaths, customFolders, scheduleAutoSync]
+    [scheduleAutoSync]
   );
 
   const handleRenameNote = useCallback(
@@ -726,23 +751,26 @@ export default function App() {
         return false;
       }
 
-      if (pinnedPaths.has(oldPath)) {
-        const next = new Set(pinnedPaths);
+      if (pinnedPathsRef.current.has(oldPath)) {
+        const next = new Set(pinnedPathsRef.current);
         next.delete(oldPath);
         next.add(newPath);
         setPinnedPaths(next);
         await persistWorkspaceMeta({ pinnedNotes: [...next] });
       }
 
-      await reloadFromDB(newPath);
-      setActiveFolder(
-        getFolderOfPath(newPath) || (configRef.current?.repoMode === 'code' ? null : DEFAULT_FOLDER)
-      );
-      localStorage.setItem(LAST_OPEN_KEY, newPath);
+      const isRenamingActive = oldPath === activePath;
+      await reloadFromDB(isRenamingActive ? newPath : undefined);
+      if (isRenamingActive) {
+        setActiveFolder(
+          getFolderOfPath(newPath) || (configRef.current?.repoMode === 'code' ? null : DEFAULT_FOLDER)
+        );
+        localStorage.setItem(LAST_OPEN_KEY, newPath);
+      }
       scheduleAutoSync();
       return true;
     },
-    [pinnedPaths, persistWorkspaceMeta, reloadFromDB, scheduleAutoSync, showToast]
+    [activePath, persistWorkspaceMeta, reloadFromDB, scheduleAutoSync, showToast]
   );
 
   // Silently sync filename with the typed title when leaving write mode or switching notes
@@ -1056,8 +1084,14 @@ export default function App() {
       return;
     }
     try {
+      if (action === 'force-push' && path === activePath) {
+        await flushEditorDraftRef.current?.();
+      }
       const res = await defaultSyncEngine.resolveSyncIssue(config, path, action);
       if (res.outcome === 'noop') return;
+      if (action !== 'force-push' && path === activePath) {
+        discardEditorDraftRef.current?.();
+      }
       await reloadFromDB(res.preferredPath);
       if (res.outcome === 'discarded') {
         showToast('已清除本地卡死记录');
@@ -1098,6 +1132,8 @@ export default function App() {
   };
 
   const handleSaveRepo = async (nextConfig: GitHubConfig, activate = true) => {
+    const committed = await flushEditorDraftRef.current?.();
+    await finalizeAutoTitleIfNeeded(activePath, committed ?? undefined);
     const { state: nextState, saved: normalized } = defaultRepoRegistry.upsertRepo(
       { repos, activeRepoId },
       nextConfig,
@@ -1127,17 +1163,26 @@ export default function App() {
   };
 
   const handleDeleteRepo = async (repoId: string) => {
+    const isDeletingActive = repoId === activeRepoId;
+    if (isDeletingActive) {
+      await flushEditorDraftRef.current?.();
+    }
     await deleteRepoDatabase(repoId);
     const nextState = defaultRepoRegistry.removeRepo({ repos, activeRepoId }, repoId);
     const nextRepos = nextState.repos;
     const nextActiveId = nextState.activeRepoId;
-    setActiveDbNamespace(nextActiveId);
     setRepos(nextRepos);
+    showToast('已移除该仓库配置');
+
+    if (!isDeletingActive && nextActiveId === activeRepoId) {
+      return;
+    }
+
+    setActiveDbNamespace(nextActiveId);
     setActiveRepoId(nextActiveId);
     setActivePath(null);
     setMode('read');
     await reloadFromDB(null);
-    showToast('已移除该仓库配置');
     const nextActive = nextRepos.find((r) => r.id === nextActiveId);
     if (nextActive && navigator.onLine) {
       void runSync(nextActive, true);
@@ -1196,11 +1241,13 @@ export default function App() {
     [customFolders, notes]
   );
 
-  const handleJumpHeading = (id: string) => {
+  const handleJumpHeading = async (id: string) => {
     if (mode === 'write') {
-      setMode('read');
+      await handleChangeMode('read');
       requestAnimationFrame(() => {
-        document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        requestAnimationFrame(() => {
+          document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
       });
     } else {
       document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1264,7 +1311,7 @@ export default function App() {
               setSettingsOpen(true);
             }}
             onResolveSyncIssue={handleResolveSyncIssue}
-            onSync={() => runSync(undefined, false)}
+            onSync={handleManualSync}
             onOpenSettings={() => {
               setSettingsSection('appearance');
               setSettingsOpen(true);
@@ -1329,7 +1376,7 @@ export default function App() {
               setSettingsOpen(true);
             }}
             onResolveSyncIssue={handleResolveSyncIssue}
-            onSync={() => runSync(undefined, false)}
+            onSync={handleManualSync}
             onOpenSettings={() => {
               // Keep Layer 2 (Directory) completely still underneath Layer 3 (Settings BottomSheet)
               setSettingsSection('appearance');
@@ -1357,6 +1404,7 @@ export default function App() {
         onChangeMode={handleChangeMode}
         onChangeContent={handleChangeContent}
         flushDraftRef={flushEditorDraftRef}
+        discardDraftRef={discardEditorDraftRef}
         availableFolders={availableFolders}
         onCreateNote={() => handleCreateNote()}
         onRenameNote={async (oldPath, newPath) => { await handleRenameNote(oldPath, newPath); }}
@@ -1365,7 +1413,7 @@ export default function App() {
         onResolveConflict={handleResolveConflict}
         onResolveSyncIssue={handleResolveSyncIssue}
         onOpenDrawer={() => openMobileDrawer()}
-        onSync={() => runSync(undefined, false)}
+        onSync={handleManualSync}
         onToast={showToast}
         externalFindQuery={findRequest}
       />
