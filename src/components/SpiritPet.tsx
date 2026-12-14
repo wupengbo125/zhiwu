@@ -871,14 +871,17 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
     }
   };
 
+  const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const bottomOffsetY = render.y - (viewportHeight - petSize);
+
   return (
     <div
-      className="fixed top-0 left-0 z-[60] pointer-events-auto cursor-pointer select-none will-change-transform"
+      className="fixed bottom-0 left-0 z-[25] pointer-events-auto cursor-pointer select-none will-change-transform"
       aria-hidden="true"
       style={{
         width: petSize,
         height: petSize,
-        transform: `translate3d(${render.x.toFixed(1)}px, ${render.y.toFixed(1)}px, 0)`,
+        transform: `translate3d(${render.x.toFixed(1)}px, ${bottomOffsetY.toFixed(1)}px, 0)`,
       }}
       onClick={handleTap}
       title={`${opt.label}（点一下换个地方）`}
