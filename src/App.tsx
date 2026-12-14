@@ -129,6 +129,29 @@ function loadSkin(): SkinKey {
   return getSkinOption(saved || 'cinnabar').key;
 }
 
+function applyAppearanceToDom(nextMode: ThemeMode, nextSkin: SkinKey) {
+  const resolved = resolveThemeMode(nextMode);
+  const root = document.documentElement;
+  root.setAttribute('data-mode', resolved);
+  root.setAttribute('data-skin', nextSkin);
+  document.body.setAttribute('data-mode', resolved);
+  document.body.removeAttribute('data-skin');
+  if (resolved === 'dark') root.classList.add('dark');
+  else root.classList.remove('dark');
+
+  const skinOpt = getSkinOption(nextSkin);
+  const color = resolved === 'dark' ? skinOpt.themeColorDark : skinOpt.themeColorLight;
+  root.style.backgroundColor = color;
+  document.body.style.backgroundColor = color;
+
+  // Replace meta[name="theme-color"] so iOS standalone PWA repaints the status bar immediately
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.remove());
+  const meta = document.createElement('meta');
+  meta.setAttribute('name', 'theme-color');
+  meta.setAttribute('content', color);
+  document.head.appendChild(meta);
+}
+
 function loadSpirit(): SpiritKey {
   const saved = localStorage.getItem(SPIRIT_KEY);
   return getSpiritOption(saved || 'mycat').key;
@@ -464,32 +487,25 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
   }, []);
 
-  // Sync data-mode, data-skin, dark class, and single theme-color meta tag
-  useEffect(() => {
-    const apply = () => {
-      const resolved = resolveThemeMode(themeMode);
-      const root = document.documentElement;
-      root.setAttribute('data-mode', resolved);
-      root.setAttribute('data-skin', skin);
-      document.body.setAttribute('data-mode', resolved);
-      document.body.removeAttribute('data-skin');
-      if (resolved === 'dark') root.classList.add('dark');
-      else root.classList.remove('dark');
+  const handleChangeThemeMode = useCallback(
+    (nextMode: ThemeMode) => {
+      applyAppearanceToDom(nextMode, skin);
+      setThemeMode(nextMode);
+    },
+    [skin]
+  );
 
-      const skinOpt = getSkinOption(skin);
-      const color = resolved === 'dark' ? skinOpt.themeColorDark : skinOpt.themeColorLight;
-      const metas = document.querySelectorAll('meta[name="theme-color"]');
-      if (metas.length > 0) {
-        metas.forEach((m) => m.setAttribute('content', color));
-      } else {
-        const meta = document.createElement('meta');
-        meta.setAttribute('name', 'theme-color');
-        meta.setAttribute('content', color);
-        document.head.appendChild(meta);
-      }
-      root.style.backgroundColor = color;
-      document.body.style.backgroundColor = color;
-    };
+  const handleChangeSkin = useCallback(
+    (nextSkin: SkinKey) => {
+      applyAppearanceToDom(themeMode, nextSkin);
+      setSkin(nextSkin);
+    },
+    [themeMode]
+  );
+
+  // Sync data-mode, data-skin, dark class, and theme-color meta tag
+  useEffect(() => {
+    const apply = () => applyAppearanceToDom(themeMode, skin);
 
     apply();
     localStorage.setItem(MODE_KEY, themeMode);
@@ -1635,8 +1651,8 @@ export default function App() {
           spirit={spirit}
           spiritEnabled={spiritEnabled}
           canInstallPwa={!!installPrompt}
-          onChangeThemeMode={setThemeMode}
-          onChangeSkin={setSkin}
+          onChangeThemeMode={handleChangeThemeMode}
+          onChangeSkin={handleChangeSkin}
           onChangeTypography={setTypography}
           onChangeSpirit={setSpirit}
           onChangeSpiritEnabled={setSpiritEnabled}
