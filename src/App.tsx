@@ -473,6 +473,8 @@ export default function App() {
   const configRef = useRef<GitHubConfig | null>(config);
   configRef.current = config;
   const prevOnlineRef = useRef<boolean>(navigator.onLine);
+  const lastSyncedAtRef = useRef<number>(0);
+  const noteCheckTimeRef = useRef<Map<string, number>>(new Map());
   const autoSyncTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const flushEditorDraftRef = useRef<(() => Promise<string | null>) | null>(null);
@@ -585,6 +587,7 @@ export default function App() {
       ]);
       setNotes(all);
       setLastSyncedAt(meta.lastSyncedAt);
+      lastSyncedAtRef.current = meta.lastSyncedAt ?? 0;
 
       const isCodeRepo = (overrideRepoMode ?? configRef.current?.repoMode) === 'code';
 
@@ -725,6 +728,85 @@ export default function App() {
       void runSync(config, true);
     }
   }, [isOnline, config, runSync]);
+
+  // App 从后台切回前台且距上次同步超过 5 分钟时，静默拉一次增量同步
+  useEffect(() => {
+    const FOREGROUND_SYNC_COOLDOWN_MS = 5 * 60 * 1000;
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      const cfg = configRef.current;
+      if (!cfg || !navigator.onLine || syncingRef.current) return;
+      if (Date.now() - lastSyncedAtRef.current >= FOREGROUND_SYNC_COOLDOWN_MS) {
+        void runSync(cfg, true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [runSync]);
+
+  // 打开单篇笔记时，先秒开本地缓存，后台顺手查远端这一篇有没有更新（30 秒内同篇不重复查）
+  const refreshNoteFromRemote = useCallback(async (path: string) => {
+    const cfg = configRef.current;
+    if (!cfg || !navigator.onLine || syncingRef.current) return;
+    const ns = cfg.id || cfg.repo || 'default';
+    const cacheKey = `${ns}:${path}`;
+    const now = Date.now();
+    if (now - (noteCheckTimeRef.current.get(cacheKey) ?? 0) < 30_000) return;
+    noteCheckTimeRef.current.set(cacheKey, now);
+
+    try {
+      const local = await getNote(path);
+      if (!local || local.status === 'deleted' || !local.sha) return;
+
+      const remote = await fetchFileByPath(cfg, path);
+      if (getActiveDbNamespace() !== ns) return;
+      if (remote.sha === local.sha) return;
+
+      const fresh = await getNote(path);
+      if (!fresh || fresh.status === 'deleted' || fresh.sha === remote.sha) return;
+
+      let updated: NoteRecord | null = null;
+      if (fresh.status === 'synced') {
+        updated = {
+          ...fresh,
+          content: remote.content,
+          sha: remote.sha,
+          updatedAt: Date.now(),
+          status: 'synced',
+          conflictRemoteContent: undefined,
+          conflictRemoteSha: undefined,
+          syncError: undefined,
+        };
+      } else if (fresh.status === 'dirty') {
+        updated =
+          remote.content === fresh.content
+            ? {
+                ...fresh,
+                sha: remote.sha,
+                updatedAt: Date.now(),
+                status: 'synced',
+                conflictRemoteContent: undefined,
+                conflictRemoteSha: undefined,
+                syncError: undefined,
+              }
+            : {
+                ...fresh,
+                status: 'conflict',
+                conflictRemoteContent: remote.content,
+                conflictRemoteSha: remote.sha,
+                updatedAt: Date.now(),
+              };
+      }
+
+      if (updated) {
+        await saveNote(updated);
+        const saved = updated;
+        setNotes((prev) => prev.map((n) => (n.path === path ? saved : n)));
+      }
+    } catch {
+      // 后台单篇检查静默失败，不打断阅读
+    }
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -875,6 +957,7 @@ export default function App() {
     setActiveFolder(getFolderOfPath(path) || DEFAULT_FOLDER);
     localStorage.setItem(LAST_OPEN_KEY, path);
     closeMobileDrawer();
+    void refreshNoteFromRemote(path);
     if (window.innerWidth < 768) {
       setMode('read');
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
