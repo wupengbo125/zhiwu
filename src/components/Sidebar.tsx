@@ -446,7 +446,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   e.stopPropagation();
                   openFolderMenu(e, node, siblingFolderPaths);
                 }}
-                className="w-8 h-8 flex items-center justify-center rounded-full text-paper-muted hover:text-paper-ink hover:bg-paper-surface active:scale-95 transition shrink-0"
+                className="w-11 h-11 md:w-8 md:h-8 -mr-1.5 md:mr-0 flex items-center justify-center rounded-full text-paper-muted hover:text-paper-ink hover:bg-paper-surface active:scale-95 transition shrink-0"
                 title={`管理「${node.name}」目录`}
                 aria-label={`管理 ${node.name} 目录`}
               >

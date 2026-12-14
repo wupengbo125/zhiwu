@@ -659,7 +659,7 @@ export const Editor: React.FC<EditorProps> = ({
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={commitRename}
-                  className="btn-primary w-8 h-8 flex items-center justify-center shrink-0"
+                  className="btn-primary w-10 h-10 md:w-8 md:h-8 flex items-center justify-center shrink-0"
                 >
                   <Check className="w-4 h-4" />
                 </button>

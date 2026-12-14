@@ -62,7 +62,7 @@ export const ActionSheet: React.FC<ActionSheetProps> = ({
           <button
             type="button"
             onClick={() => setStep('actions')}
-            className="inline-flex items-center gap-1 text-xs font-medium text-paper-muted hover:text-paper-ink px-1 py-0.5"
+            className="inline-flex items-center gap-1 text-xs font-medium text-paper-muted hover:text-paper-ink min-h-[44px] md:min-h-0 -my-2 md:my-0 px-2 -ml-2 rounded-xl"
           >
             <ChevronLeft className="w-3.5 h-3.5" />
             <span>返回</span>
