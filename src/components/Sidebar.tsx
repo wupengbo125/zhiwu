@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import type { FolderTreeNode, GitHubConfig, NoteRecord } from '../types';
 import { getNoteDisplayTitle, getNotePreview, isCodeFile } from '../lib/markdown';
+import { extractSearchSnippets, splitLineForHighlight } from '../lib/search';
 import { buildFolderTree } from '../lib/workspace';
 import { BottomSheet } from './ui/BottomSheet';
 import { SpringPopover, type PopoverAnchor } from './ui/SpringPopover';
@@ -63,7 +64,7 @@ interface SidebarProps {
   syncStatusText: string;
   lastSyncedAt?: number;
   isOnline: boolean;
-  onSelectNote: (path: string) => void;
+  onSelectNote: (path: string, highlightQuery?: string) => void;
   onSelectFolder: (folder: string | null) => void;
   onCreateNote: (folderPrefix?: string) => void;
   onCreateFolder: (folderName: string) => void;
@@ -635,6 +636,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
           ) : (
             searchResults.map((note) => {
               const id = `search:${note.path}`;
+              const trimmedQuery = query.trim();
+              const titleText = getNoteDisplayTitle(note.path, note.content);
+              const titleSegments = splitLineForHighlight(titleText, trimmedQuery, 0).segments;
+              const hit = extractSearchSnippets(note.content, trimmedQuery, 2, 20);
               return (
                 <SwipeRow
                   key={note.path}
@@ -647,20 +652,53 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 >
                   <button
                     type="button"
-                    onClick={() => onSelectNote(note.path)}
+                    onClick={() => onSelectNote(note.path, trimmedQuery)}
                     className={`w-full text-left px-4 py-2.5 rounded-[18px] transition-colors ${
                       activePath === note.path ? 'bg-paper-sub font-semibold' : 'hover:bg-paper-sub'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[14px] font-medium truncate">
-                        {getNoteDisplayTitle(note.path, note.content)}
+                        {titleSegments.map((seg, idx) =>
+                          seg.matchIndex !== null ? (
+                            <mark key={idx} className="zhiwu-find-hit">
+                              {seg.text}
+                            </mark>
+                          ) : (
+                            <React.Fragment key={idx}>{seg.text}</React.Fragment>
+                          )
+                        )}
                       </span>
-                      {renderStatusDot(note)}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {hit.totalMatches > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-paper-sub text-[10.5px] font-medium text-paper-muted tabular-nums">
+                            {hit.totalMatches}
+                          </span>
+                        )}
+                        {renderStatusDot(note)}
+                      </div>
                     </div>
-                    <div className="text-xs text-paper-muted truncate mt-0.5">
-                      {getNotePreview(note.content)}
-                    </div>
+                    {hit.snippets.length > 0 ? (
+                      <div className="mt-1 space-y-0.5">
+                        {hit.snippets.map((snip, idx) => (
+                          <div
+                            key={`${snip.line}-${idx}`}
+                            className="text-[12px] text-paper-muted truncate leading-snug"
+                          >
+                            <span className="font-mono text-[10.5px] opacity-65 mr-1.5 tabular-nums">
+                              L{snip.line}
+                            </span>
+                            <span>{snip.before}</span>
+                            <mark className="zhiwu-find-hit">{snip.match}</mark>
+                            <span>{snip.after}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-xs text-paper-muted truncate mt-0.5">
+                        {getNotePreview(note.content)}
+                      </div>
+                    )}
                   </button>
                 </SwipeRow>
               );

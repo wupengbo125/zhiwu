@@ -4,6 +4,8 @@ import {
   Bold,
   Check,
   CheckSquare,
+  ChevronDown,
+  ChevronUp,
   Code,
   Columns,
   Copy,
@@ -23,8 +25,10 @@ import {
   Plus,
   Quote,
   RefreshCw,
+  Search,
   Star,
   Terminal,
+  X,
 } from 'lucide-react';
 import type { GitHubConfig, NoteRecord } from '../types';
 import type { TypographyPrefs } from '../lib/themes';
@@ -43,6 +47,7 @@ import {
   wrapSelectionEdit,
 } from '../lib/markdown';
 import { fetchRepoImageDataUrl, uploadBinaryToGitHub } from '../lib/github';
+import { findTextMatches, highlightHtmlMatches, splitLineForHighlight } from '../lib/search';
 import { ActionSheet } from './ActionSheet';
 
 export type EditorMode = 'read' | 'write' | 'split';
@@ -72,6 +77,7 @@ interface EditorProps {
   onOpenDrawer: () => void;
   onSync: () => void;
   onToast: (msg: string) => void;
+  externalFindQuery?: { query: string; nonce: number } | null;
 }
 
 function fileToBase64(file: File): Promise<string> {
@@ -112,6 +118,7 @@ export const Editor: React.FC<EditorProps> = ({
   onOpenDrawer,
   onSync,
   onToast,
+  externalFindQuery,
 }) => {
   const titleInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -141,6 +148,58 @@ export const Editor: React.FC<EditorProps> = ({
   const [viewportBox, setViewportBox] = useState<{ top: number; height: number } | null>(null);
   const mobileHeaderRef = useRef<HTMLElement>(null);
   const [showMobileHeaderTitle, setShowMobileHeaderTitle] = useState(true);
+
+  // In-note Find Bar (mobile PWA + desktop Ctrl/Cmd+F + directory search jump)
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [activeFindIndex, setActiveFindIndex] = useState(0);
+  const findInputRef = useRef<HTMLInputElement>(null);
+
+  const openFindBar = useCallback((initialQuery?: string) => {
+    setFindOpen(true);
+    if (typeof initialQuery === 'string') {
+      setFindQuery(initialQuery);
+      setActiveFindIndex(0);
+    }
+    requestAnimationFrame(() => {
+      findInputRef.current?.focus();
+      findInputRef.current?.select();
+    });
+  }, []);
+
+  const closeFindBar = useCallback(() => {
+    setFindOpen(false);
+    setFindQuery('');
+    setActiveFindIndex(0);
+  }, []);
+
+  useEffect(() => {
+    if (!externalFindQuery) {
+      setFindOpen(false);
+      setFindQuery('');
+      setActiveFindIndex(0);
+      return;
+    }
+    if (externalFindQuery.query.trim()) {
+      setFindOpen(true);
+      setFindQuery(externalFindQuery.query.trim());
+      setActiveFindIndex(0);
+    }
+  }, [externalFindQuery]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        openFindBar();
+      } else if (e.key === 'Escape' && findOpen) {
+        e.preventDefault();
+        closeFindBar();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [findOpen, openFindBar, closeFindBar]);
 
   const isCode = note ? isCodeFile(note.path) : false;
   const isEditing = mode === 'write' || mode === 'split';
@@ -338,9 +397,89 @@ export const Editor: React.FC<EditorProps> = ({
       ? splitPreviewContent
       : note?.content || '';
 
-  const renderedHtml = useMemo(
-    () => (note ? renderMarkdown(previewSourceContent) : ''),
-    [note, previewSourceContent]
+  const activeFindQuery = findOpen ? findQuery.trim() : '';
+
+  const baseRenderedHtml = useMemo(
+    () => (note && !isCode ? renderMarkdown(previewSourceContent) : ''),
+    [note, isCode, previewSourceContent]
+  );
+
+  const highlightedMarkdown = useMemo(
+    () => highlightHtmlMatches(baseRenderedHtml, activeFindQuery),
+    [baseRenderedHtml, activeFindQuery]
+  );
+  const renderedHtml = highlightedMarkdown.html;
+
+  const highlightedCode = useMemo(() => {
+    if (!note || !isCode) {
+      return { lines: [] as Array<Array<{ text: string; matchIndex: number | null }>>, count: 0 };
+    }
+    const rawLines = previewSourceContent.split('\n');
+    let nextIdx = 0;
+    const lines = rawLines.map((line) => {
+      const res = splitLineForHighlight(line, activeFindQuery, nextIdx);
+      nextIdx = res.nextIndex;
+      return res.segments;
+    });
+    return { lines, count: nextIdx };
+  }, [note, isCode, previewSourceContent, activeFindQuery]);
+
+  const writeFindMatches = useMemo(() => {
+    if (mode !== 'write' || !activeFindQuery) return [];
+    const currentText = textareaRef.current?.value ?? previewSourceContent;
+    return findTextMatches(currentText, activeFindQuery);
+  }, [mode, activeFindQuery, previewSourceContent, draftWordCount]);
+
+  const totalFindMatches =
+    mode === 'write'
+      ? writeFindMatches.length
+      : isCode
+        ? highlightedCode.count
+        : highlightedMarkdown.count;
+
+  useEffect(() => {
+    if (totalFindMatches === 0) {
+      if (activeFindIndex !== 0) setActiveFindIndex(0);
+    } else if (activeFindIndex >= totalFindMatches) {
+      setActiveFindIndex(0);
+    }
+  }, [totalFindMatches, activeFindIndex]);
+
+  useEffect(() => {
+    if (!activeFindQuery || mode === 'write' || totalFindMatches === 0) return;
+    const container = previewRef.current;
+    if (!container) return;
+
+    const rafId = requestAnimationFrame(() => {
+      container.querySelectorAll('.zhiwu-find-hit-active').forEach((el) => {
+        el.classList.remove('zhiwu-find-hit-active');
+      });
+      const target = container.querySelector(
+        `[data-find-index="${activeFindIndex}"]`
+      ) as HTMLElement | null;
+      if (target) {
+        target.classList.add('zhiwu-find-hit-active');
+        target.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+      }
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [activeFindQuery, activeFindIndex, totalFindMatches, mode, renderedHtml, highlightedCode]);
+
+  const jumpToFindMatch = useCallback(
+    (delta: number) => {
+      if (totalFindMatches === 0) return;
+      const nextIdx = (activeFindIndex + delta + totalFindMatches) % totalFindMatches;
+      setActiveFindIndex(nextIdx);
+      if (mode === 'write' && textareaRef.current) {
+        const hit = writeFindMatches[nextIdx];
+        if (hit) {
+          const ta = textareaRef.current;
+          ta.focus();
+          ta.setSelectionRange(hit.start, hit.end);
+        }
+      }
+    },
+    [totalFindMatches, activeFindIndex, mode, writeFindMatches]
   );
 
   // Resolve relative images from private GitHub repos using user token
@@ -854,6 +993,20 @@ export const Editor: React.FC<EditorProps> = ({
 
           <button
             type="button"
+            onClick={() => openFindBar()}
+            className={`w-8 h-8 flex items-center justify-center rounded-lg transition ${
+              findOpen
+                ? 'text-paper-accent bg-paper-accentSoft'
+                : 'text-paper-muted hover:text-paper-ink hover:bg-paper-sub'
+            }`}
+            title="页内查找 (⌘F / Ctrl+F)"
+            aria-label="页内查找"
+          >
+            <Search className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
             onClick={onCreateNote}
             className="w-8 h-8 flex items-center justify-center rounded-lg text-paper-muted hover:text-paper-ink hover:bg-paper-sub transition"
             title={`在「${currentFolderLabel}」下新建笔记`}
@@ -912,6 +1065,79 @@ export const Editor: React.FC<EditorProps> = ({
           </button>
         </div>
       </header>
+
+      {/* IN-NOTE FIND BAR (Mobile PWA + Desktop Ctrl/Cmd+F) */}
+      {findOpen && (
+        <div
+          className={`${
+            isMobileWrite
+              ? 'shrink-0 px-3 py-2 border-b border-paper-border bg-paper-bg'
+              : 'fixed md:static top-[calc(env(safe-area-inset-top,0px)+52px)] left-0 right-0 z-30 px-3 md:px-6 py-2 bg-paper-bg border-b border-paper-border'
+          }`}
+        >
+          <div className="max-w-[700px] mx-auto flex items-center gap-1.5">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-3.5 h-3.5 text-paper-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                ref={findInputRef}
+                type="search"
+                enterKeyHint="search"
+                value={findQuery}
+                onChange={(e) => {
+                  setFindQuery(e.target.value);
+                  setActiveFindIndex(0);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    jumpToFindMatch(e.shiftKey ? -1 : 1);
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    closeFindBar();
+                  }
+                }}
+                placeholder="页内查找..."
+                className="w-full pl-8 pr-16 py-1.5 rounded-full bg-paper-sub text-[14px] md:text-[13px] text-paper-ink placeholder:text-paper-muted border-[0.5px] border-paper-border focus:outline-none focus:border-paper-accent"
+              />
+              {findQuery.trim() && (
+                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11.5px] text-paper-muted tabular-nums pointer-events-none">
+                  {totalFindMatches > 0 ? `${activeFindIndex + 1} / ${totalFindMatches}` : '0 / 0'}
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => jumpToFindMatch(-1)}
+              disabled={totalFindMatches === 0}
+              className="w-9 h-9 md:w-7 md:h-7 rounded-full flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub disabled:opacity-35 transition shrink-0"
+              aria-label="上一处"
+              title="上一处 (Shift+Enter)"
+            >
+              <ChevronUp className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => jumpToFindMatch(1)}
+              disabled={totalFindMatches === 0}
+              className="w-9 h-9 md:w-7 md:h-7 rounded-full flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub disabled:opacity-35 transition shrink-0"
+              aria-label="下一处"
+              title="下一处 (Enter)"
+            >
+              <ChevronDown className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={closeFindBar}
+              className="w-9 h-9 md:w-7 md:h-7 rounded-full flex items-center justify-center text-paper-muted hover:text-paper-ink hover:bg-paper-sub active:bg-paper-sub transition shrink-0"
+              aria-label="关闭查找"
+              title="关闭 (Esc)"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Per-Note Sync Error Banner */}
       {note.syncError && note.status !== 'conflict' && (
@@ -1228,12 +1454,28 @@ export const Editor: React.FC<EditorProps> = ({
                   <div className="overflow-x-auto py-3">
                     <table className="w-full border-collapse font-mono text-[12.5px] md:text-[13px] leading-[1.62] text-paper-ink">
                       <tbody>
-                        {previewSourceContent.split('\n').map((line, i) => (
+                        {highlightedCode.lines.map((segments, i) => (
                           <tr key={i} className="hover:bg-paper-sub/45">
                             <td className="select-none text-right align-top pl-3 pr-3 text-[11px] text-paper-muted/65 tabular-nums w-[1%] whitespace-nowrap">
                               {i + 1}
                             </td>
-                            <td className="pr-4 whitespace-pre align-top">{line || ' '}</td>
+                            <td className="pr-4 whitespace-pre align-top">
+                              {segments.length === 1 && segments[0].text === ''
+                                ? ' '
+                                : segments.map((seg, j) =>
+                                    seg.matchIndex !== null ? (
+                                      <mark
+                                        key={j}
+                                        className="zhiwu-find-hit"
+                                        data-find-index={seg.matchIndex}
+                                      >
+                                        {seg.text}
+                                      </mark>
+                                    ) : (
+                                      <React.Fragment key={j}>{seg.text}</React.Fragment>
+                                    )
+                                  )}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -1276,6 +1518,7 @@ export const Editor: React.FC<EditorProps> = ({
           isPinned={isPinned}
           hasGitHubConfig={!!githubConfig}
           isSyncing={isSyncing}
+          onOpenFind={() => openFindBar()}
           onTogglePin={() => onTogglePin(note.path)}
           onMoveToFolder={(targetFolder) => void onMoveNote(note.path, targetFolder)}
           onSync={async () => {

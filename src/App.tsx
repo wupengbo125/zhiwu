@@ -381,6 +381,7 @@ export default function App() {
   const [settingsSection, setSettingsSection] = useState<'appearance' | 'sync'>('appearance');
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [findRequest, setFindRequest] = useState<{ query: string; nonce: number } | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
   const syncingRef = useRef(false);
@@ -759,7 +760,7 @@ export default function App() {
     [handleRenameNote]
   );
 
-  const handleSelectNote = async (path: string) => {
+  const handleSelectNote = async (path: string, highlightQuery?: string) => {
     if (activePath && activePath !== path) {
       const committed = await flushEditorDraftRef.current?.();
       await finalizeAutoTitleIfNeeded(activePath, committed ?? undefined);
@@ -769,9 +770,16 @@ export default function App() {
     localStorage.setItem(LAST_OPEN_KEY, path);
     closeMobileDrawer();
     void refreshNoteFromRemote(path);
+    if (highlightQuery && highlightQuery.trim()) {
+      setFindRequest({ query: highlightQuery.trim(), nonce: Date.now() });
+    } else {
+      setFindRequest(null);
+    }
     if (window.innerWidth < 768) {
       setMode('read');
-      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      if (!highlightQuery?.trim()) {
+        window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      }
     }
   };
 
@@ -1331,6 +1339,7 @@ export default function App() {
         onOpenDrawer={() => openMobileDrawer()}
         onSync={() => runSync(undefined, false)}
         onToast={showToast}
+        externalFindQuery={findRequest}
       />
 
       {/* Desktop Right-side TOC Outline */}

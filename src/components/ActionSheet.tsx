@@ -7,6 +7,7 @@ import {
   Folder,
   FolderInput,
   RefreshCw,
+  Search,
   Star,
   Trash2,
 } from 'lucide-react';
@@ -19,6 +20,7 @@ interface ActionSheetProps {
   isPinned: boolean;
   hasGitHubConfig: boolean;
   isSyncing: boolean;
+  onOpenFind: () => void;
   onTogglePin: () => void;
   onMoveToFolder: (targetFolder: string) => void;
   onSync: () => void;
@@ -35,6 +37,7 @@ export const ActionSheet: React.FC<ActionSheetProps> = ({
   isPinned,
   hasGitHubConfig,
   isSyncing,
+  onOpenFind,
   onTogglePin,
   onMoveToFolder,
   onSync,
@@ -105,6 +108,15 @@ export const ActionSheet: React.FC<ActionSheetProps> = ({
         <div className="space-y-3">
           {/* Primary Note Actions */}
           <div className="rounded-[20px] bg-paper-surface border-[0.5px] border-paper-border overflow-hidden divide-y divide-paper-border">
+            <button
+              type="button"
+              onClick={() => runAndClose(onOpenFind)}
+              className="w-full flex items-center gap-3.5 px-4 min-h-[48px] text-[14.5px] text-paper-ink hover:bg-paper-sub/60 active:bg-paper-sub transition"
+            >
+              <Search className="w-[18px] h-[18px] text-paper-muted" />
+              <span>页内查找</span>
+            </button>
+
             <button
               type="button"
               onClick={() => runAndClose(onTogglePin)}

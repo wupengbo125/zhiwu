@@ -697,3 +697,23 @@ html[data-mode="dark"] .zhiwu-liquid-glass-sheet {
     inset 0 0.5px 0 rgba(255, 255, 255, 0.1),
     0 -12px 34px -10px rgba(0, 0, 0, 0.5);
 }
+
+/* 页内查找 & 目录搜索高亮（类似 VS Code：浅琥珀色全量高亮 + 醒目橙黄色当前焦点项） */
+.zhiwu-find-hit {
+  background: rgba(245, 158, 11, 0.28);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+
+html[data-mode="dark"] .zhiwu-find-hit {
+  background: rgba(251, 191, 36, 0.26);
+  color: inherit;
+}
+
+.zhiwu-find-hit-active {
+  background: #f59e0b !important;
+  color: #111827 !important;
+  border-radius: 3px;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.34);
+}
