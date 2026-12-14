@@ -7,6 +7,16 @@ marked.setOptions({
   breaks: true,
 });
 
+export interface TextEditResult {
+  value: string;
+  selectionStart: number;
+  selectionEnd: number;
+}
+
+export type PreviewAnchorResolution =
+  | { target: 'title' }
+  | { target: 'body'; charPos: number; lineRatio: number };
+
 function sanitizeHtml(html: string): string {
   return DOMPurify.sanitize(html, {
     ADD_TAGS: ['input', 'mark'],
@@ -15,9 +25,9 @@ function sanitizeHtml(html: string): string {
 }
 
 /**
- * Convert ==highlight== to <mark>...</mark> ONLY outside fenced code blocks and inline code spans.
+ * Single fenced-code-block state machine shared across highlights, headings, and task toggles.
  */
-function preprocessHighlights(md: string): string {
+function mapLinesOutsideFences(md: string, transform: (line: string) => string): string {
   const lines = (md || '').split('\n');
   let fenceChar: '`' | '~' | null = null;
   let fenceLen = 0;
@@ -37,16 +47,23 @@ function preprocessHighlights(md: string): string {
         return line;
       }
       if (fenceChar) return line;
-
-      // Split by inline code spans (`...`) and only transform non-code segments
-      const parts = line.split(/(`+[^`]*`+)/g);
-      return parts
-        .map((part, idx) =>
-          idx % 2 === 1 ? part : part.replace(/==([^=\n]+)==/g, '<mark>$1</mark>')
-        )
-        .join('');
+      return transform(line);
     })
     .join('\n');
+}
+
+/**
+ * Convert ==highlight== to <mark>...</mark> ONLY outside fenced code blocks and inline code spans.
+ */
+export function preprocessHighlights(md: string): string {
+  return mapLinesOutsideFences(md, (line) => {
+    const parts = line.split(/(`+[^`]*`+)/g);
+    return parts
+      .map((part, idx) =>
+        idx % 2 === 1 ? part : part.replace(/==([^=\n]+)==/g, '<mark>$1</mark>')
+      )
+      .join('');
+  });
 }
 
 export function isCodeFile(path: string): boolean {
@@ -105,26 +122,10 @@ export function getCodeLanguageLabel(path: string): string {
  * Extract H1-H3 headings for Table of Contents outline (skipping fenced code blocks).
  */
 export function extractHeadings(md: string): HeadingItem[] {
-  const lines = (md || '').split('\n');
   const items: HeadingItem[] = [];
-  let fenceChar: '`' | '~' | null = null;
-  let fenceLen = 0;
   let idx = 0;
 
-  for (const line of lines) {
-    const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/);
-    if (fenceMatch) {
-      const marker = fenceMatch[1];
-      if (!fenceChar) {
-        fenceChar = marker[0] as '`' | '~';
-        fenceLen = marker.length;
-      } else if (marker[0] === fenceChar && marker.length >= fenceLen) {
-        fenceChar = null;
-        fenceLen = 0;
-      }
-      continue;
-    }
-    if (fenceChar) continue;
+  mapLinesOutsideFences(md, (line) => {
     const match = line.match(/^(#{1,3})\s+(.+?)\s*#*$/);
     if (match) {
       const level = match[1].length;
@@ -133,7 +134,8 @@ export function extractHeadings(md: string): HeadingItem[] {
         items.push({ id: `zhiwu-h-${idx++}`, text, level });
       }
     }
-  }
+    return line;
+  });
   return items;
 }
 
@@ -185,34 +187,180 @@ export function renderMarkdown(md: string): string {
  * Toggle the Nth GFM task checkbox outside fenced code blocks.
  */
 export function toggleMarkdownTask(md: string, targetIndex: number): string {
-  const lines = (md || '').split('\n');
-  let fenceChar: '`' | '~' | null = null;
-  let fenceLen = 0;
   let idx = 0;
+  return mapLinesOutsideFences(md, (line) => {
+    const match = line.match(/^(\s*[-*+]\s+\[)([ xX])(\])(.*)$/);
+    if (!match) return line;
+    if (idx++ !== targetIndex) return line;
+    const next = match[2] === ' ' ? 'x' : ' ';
+    return `${match[1]}${next}${match[3]}${match[4]}`;
+  });
+}
 
-  return lines
-    .map((line) => {
-      const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/);
-      if (fenceMatch) {
-        const marker = fenceMatch[1];
-        if (!fenceChar) {
-          fenceChar = marker[0] as '`' | '~';
-          fenceLen = marker.length;
-        } else if (marker[0] === fenceChar && marker.length >= fenceLen) {
-          fenceChar = null;
-          fenceLen = 0;
-        }
-        return line;
-      }
-      if (fenceChar) return line;
+export function stripMarkdownLineDecorators(line: string): string {
+  return line
+    .trim()
+    .replace(/^#+\s*/, '')
+    .replace(/^[-*+]\s+(?:\[[ xX]\]\s+)?/, '')
+    .replace(/^\d+\.\s+/, '')
+    .replace(/^>\s*/, '')
+    .replace(/[*_`~=[\]]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
-      const match = line.match(/^(\s*[-*+]\s+\[)([ xX])(\])(.*)$/);
-      if (!match) return line;
-      if (idx++ !== targetIndex) return line;
-      const next = match[2] === ' ' ? 'x' : ' ';
-      return `${match[1]}${next}${match[3]}${match[4]}`;
-    })
-    .join('\n');
+export function splitTitleAndBody(content: string): { title: string; body: string } {
+  if (!content) return { title: '', body: '' };
+  const match = content.match(/^#\s+([^\n]*)(?:\r?\n)?(?:\r?\n)?([\s\S]*)$/);
+  if (match) {
+    return { title: match[1], body: match[2] };
+  }
+  return { title: '', body: content };
+}
+
+export function joinTitleAndBody(title: string, body: string): string {
+  const trimmedTitle = title.replace(/\r?\n/g, ' ');
+  if (!trimmedTitle && !body) return '';
+  if (!trimmedTitle) return body;
+  if (!body) return `# ${trimmedTitle}\n\n`;
+  return `# ${trimmedTitle}\n\n${body}`;
+}
+
+export function resolvePreviewAnchor(
+  title: string,
+  body: string,
+  isCode: boolean,
+  snippet: string,
+  ratio: number
+): PreviewAnchorResolution {
+  const normTitle = stripMarkdownLineDecorators(title);
+  if (!isCode && title && snippet && normTitle && (normTitle === snippet || snippet.includes(normTitle))) {
+    return { target: 'title' };
+  }
+
+  const lines = body.split('\n');
+  let matchedLineIdx = -1;
+
+  if (snippet) {
+    const candidates = [snippet, snippet.slice(0, 28), snippet.slice(0, 14)].filter(
+      (c) => c.length >= 2
+    );
+    for (const cand of candidates) {
+      matchedLineIdx = lines.findIndex((line) => {
+        const cleaned = stripMarkdownLineDecorators(line);
+        return cleaned.length > 0 && (cleaned.includes(cand) || cand.includes(cleaned));
+      });
+      if (matchedLineIdx >= 0) break;
+    }
+  }
+
+  if (matchedLineIdx < 0) {
+    matchedLineIdx = Math.min(
+      lines.length - 1,
+      Math.max(0, Math.round(ratio * Math.max(0, lines.length - 1)))
+    );
+  }
+
+  let charPos = 0;
+  for (let i = 0; i < matchedLineIdx; i++) {
+    charPos += lines[i].length + 1;
+  }
+  charPos += (lines[matchedLineIdx] || '').length;
+
+  const lineRatio = lines.length > 1 ? matchedLineIdx / (lines.length - 1) : 0;
+  return { target: 'body', charPos, lineRatio };
+}
+
+export function applyLinePrefixEdit(
+  value: string,
+  start: number,
+  end: number,
+  prefix: string
+): TextEditResult {
+  const lineStart = value.lastIndexOf('\n', start - 1) + 1;
+  const rawLineEnd = value.indexOf('\n', end);
+  const lineEnd = rawLineEnd === -1 ? value.length : rawLineEnd;
+
+  const selectedBlock = value.slice(lineStart, lineEnd);
+  const lines = selectedBlock.split('\n');
+
+  let updatedLines: string[];
+  if (prefix === '1. ') {
+    const allNumbered = lines.every((l) => /^\d+\.\s/.test(l));
+    updatedLines = allNumbered
+      ? lines.map((l) => l.replace(/^\d+\.\s/, ''))
+      : lines.map((l, idx) => `${idx + 1}. ${l}`);
+  } else {
+    const allPrefixed = lines.every((l) => l.startsWith(prefix));
+    updatedLines = allPrefixed
+      ? lines.map((l) => l.slice(prefix.length))
+      : lines.map((l) => prefix + l);
+  }
+
+  const replacement = updatedLines.join('\n');
+  const nextValue = value.slice(0, lineStart) + replacement + value.slice(lineEnd);
+  const deltaFirst = updatedLines[0].length - lines[0].length;
+  const deltaTotal = replacement.length - selectedBlock.length;
+
+  const selectionStart = Math.max(lineStart, start + deltaFirst);
+  const selectionEnd = Math.max(selectionStart, end + deltaTotal);
+  return { value: nextValue, selectionStart, selectionEnd };
+}
+
+export function wrapSelectionEdit(
+  value: string,
+  start: number,
+  end: number,
+  before: string,
+  after = ''
+): TextEditResult {
+  const selected = value.slice(start, end);
+  const nextValue = value.slice(0, start) + before + selected + after + value.slice(end);
+  const selectionStart = start + before.length;
+  const selectionEnd = selectionStart + selected.length;
+  return { value: nextValue, selectionStart, selectionEnd };
+}
+
+export function applySmartEnterEdit(
+  value: string,
+  start: number,
+  end: number
+): TextEditResult | null {
+  const lineStart = value.lastIndexOf('\n', start - 1) + 1;
+  const lineBeforeCursor = value.slice(lineStart, start);
+
+  const emptyListMatch = lineBeforeCursor.match(/^(\s*)(?:[-*+]\s+\[[ xX]\]|[-*+]|\d+\.)\s*$/);
+  if (emptyListMatch) {
+    const nextValue = value.slice(0, lineStart) + value.slice(end);
+    return { value: nextValue, selectionStart: lineStart, selectionEnd: lineStart };
+  }
+
+  const taskMatch = lineBeforeCursor.match(/^(\s*)([-*+])\s+\[[ xX]\]\s+/);
+  if (taskMatch) {
+    const prefix = `\n${taskMatch[1]}${taskMatch[2]} [ ] `;
+    const nextValue = value.slice(0, start) + prefix + value.slice(end);
+    const pos = start + prefix.length;
+    return { value: nextValue, selectionStart: pos, selectionEnd: pos };
+  }
+
+  const bulletMatch = lineBeforeCursor.match(/^(\s*)([-*+])\s+/);
+  if (bulletMatch) {
+    const prefix = `\n${bulletMatch[1]}${bulletMatch[2]} `;
+    const nextValue = value.slice(0, start) + prefix + value.slice(end);
+    const pos = start + prefix.length;
+    return { value: nextValue, selectionStart: pos, selectionEnd: pos };
+  }
+
+  const orderedMatch = lineBeforeCursor.match(/^(\s*)(\d+)\.\s+/);
+  if (orderedMatch) {
+    const nextNum = Number(orderedMatch[2]) + 1;
+    const prefix = `\n${orderedMatch[1]}${nextNum}. `;
+    const nextValue = value.slice(0, start) + prefix + value.slice(end);
+    const pos = start + prefix.length;
+    return { value: nextValue, selectionStart: pos, selectionEnd: pos };
+  }
+
+  return null;
 }
 
 export function isAutoDraftPath(path: string): boolean {
@@ -223,13 +371,7 @@ export function isAutoDraftPath(path: string): boolean {
 export function extractFirstLineTitle(content: string): string | null {
   const lines = (content || '').split('\n');
   for (const raw of lines) {
-    const cleaned = raw
-      .trim()
-      .replace(/^#+\s*/, '')
-      .replace(/^[-*+]\s+(\[[ xX]\]\s+)?/, '')
-      .replace(/^>\s*/, '')
-      .replace(/[*_`~[\]]/g, '')
-      .trim();
+    const cleaned = stripMarkdownLineDecorators(raw);
     if (cleaned) {
       return cleaned.slice(0, 42);
     }

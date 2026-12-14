@@ -29,12 +29,18 @@ import {
 import type { GitHubConfig, NoteRecord } from '../types';
 import type { TypographyPrefs } from '../lib/themes';
 import {
+  applyLinePrefixEdit,
+  applySmartEnterEdit,
   estimateReadingMinutes,
   getCodeLanguageLabel,
   getNoteDisplayTitle,
   isCodeFile,
+  joinTitleAndBody,
   renderMarkdown,
+  resolvePreviewAnchor,
+  splitTitleAndBody,
   toggleMarkdownTask,
+  wrapSelectionEdit,
 } from '../lib/markdown';
 import { fetchRepoImageDataUrl, uploadBinaryToGitHub } from '../lib/github';
 import { ActionSheet } from './ActionSheet';
@@ -79,23 +85,6 @@ function fileToBase64(file: File): Promise<string> {
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(file);
   });
-}
-
-function splitTitleAndBody(content: string): { title: string; body: string } {
-  if (!content) return { title: '', body: '' };
-  const match = content.match(/^#\s+([^\n]*)(?:\r?\n)?(?:\r?\n)?([\s\S]*)$/);
-  if (match) {
-    return { title: match[1], body: match[2] };
-  }
-  return { title: '', body: content };
-}
-
-function joinTitleAndBody(title: string, body: string): string {
-  const trimmedTitle = title.replace(/\r?\n/g, ' ');
-  if (!trimmedTitle && !body) return '';
-  if (!trimmedTitle) return body;
-  if (!body) return `# ${trimmedTitle}\n\n`;
-  return `# ${trimmedTitle}\n\n${body}`;
 }
 
 export const Editor: React.FC<EditorProps> = ({
@@ -242,18 +231,8 @@ export const Editor: React.FC<EditorProps> = ({
       const snippet = anchor.snippet;
       const ratio = anchor.ratio;
 
-      // Double-clicked on the H1 title itself
-      const norm = (str: string) =>
-        str
-          .replace(/^#+\s+/, '')
-          .replace(/^[-*+]\s+(?:\[[ xX]\]\s+)?/, '')
-          .replace(/^\d+\.\s+/, '')
-          .replace(/^>\s+/, '')
-          .replace(/[*_`~=\[\]]/g, '')
-          .replace(/\s+/g, ' ')
-          .trim();
-
-      if (!isCode && title && snippet && norm(title) && (norm(title) === snippet || snippet.includes(norm(title)))) {
+      const resolved = resolvePreviewAnchor(title, body, isCode, snippet, ratio);
+      if (resolved.target === 'title') {
         requestAnimationFrame(() => {
           const tEl = titleInputRef.current;
           if (!tEl) return;
@@ -261,46 +240,15 @@ export const Editor: React.FC<EditorProps> = ({
           tEl.setSelectionRange(tEl.value.length, tEl.value.length);
         });
       } else {
-        const lines = body.split('\n');
-        let matchedLineIdx = -1;
-
-        if (snippet) {
-          const candidates = [snippet, snippet.slice(0, 28), snippet.slice(0, 14)].filter(
-            (c) => c.length >= 2
-          );
-          for (const cand of candidates) {
-            matchedLineIdx = lines.findIndex((line) => {
-              const cleaned = norm(line);
-              return cleaned.length > 0 && (cleaned.includes(cand) || cand.includes(cleaned));
-            });
-            if (matchedLineIdx >= 0) break;
-          }
-        }
-
-        if (matchedLineIdx < 0) {
-          matchedLineIdx = Math.min(
-            lines.length - 1,
-            Math.max(0, Math.round(ratio * Math.max(0, lines.length - 1)))
-          );
-        }
-
-        let charPos = 0;
-        for (let i = 0; i < matchedLineIdx; i++) {
-          charPos += lines[i].length + 1;
-        }
-        charPos += (lines[matchedLineIdx] || '').length;
-
-        const targetLineRatio = lines.length > 1 ? matchedLineIdx / (lines.length - 1) : 0;
-
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
             const el = textareaRef.current;
             if (!el) return;
             el.focus();
-            el.setSelectionRange(charPos, charPos);
+            el.setSelectionRange(resolved.charPos, resolved.charPos);
             const targetScroll = Math.max(
               0,
-              Math.round(targetLineRatio * el.scrollHeight - el.clientHeight * 0.35)
+              Math.round(resolved.lineRatio * el.scrollHeight - el.clientHeight * 0.35)
             );
             el.scrollTop = targetScroll;
           });
@@ -413,108 +361,34 @@ export const Editor: React.FC<EditorProps> = ({
   const applyLinePrefix = (prefix: string) => {
     const el = textareaRef.current;
     if (!el || !note) return;
-    const value = el.value;
-    const start = el.selectionStart;
-    const end = el.selectionEnd;
-
-    const lineStart = value.lastIndexOf('\n', start - 1) + 1;
-    const rawLineEnd = value.indexOf('\n', end);
-    const lineEnd = rawLineEnd === -1 ? value.length : rawLineEnd;
-
-    const selectedBlock = value.slice(lineStart, lineEnd);
-    const lines = selectedBlock.split('\n');
-
-    let updatedLines: string[];
-    if (prefix === '1. ') {
-      const allNumbered = lines.every((l) => /^\d+\.\s/.test(l));
-      updatedLines = allNumbered
-        ? lines.map((l) => l.replace(/^\d+\.\s/, ''))
-        : lines.map((l, idx) => `${idx + 1}. ${l}`);
-    } else {
-      const allPrefixed = lines.every((l) => l.startsWith(prefix));
-      updatedLines = allPrefixed
-        ? lines.map((l) => l.slice(prefix.length))
-        : lines.map((l) => prefix + l);
-    }
-
-    const replacement = updatedLines.join('\n');
-    const nextValue = value.slice(0, lineStart) + replacement + value.slice(lineEnd);
-    const deltaFirst = updatedLines[0].length - lines[0].length;
-    const deltaTotal = replacement.length - selectedBlock.length;
-
-    const nextStart = Math.max(lineStart, start + deltaFirst);
-    const nextEnd = Math.max(nextStart, end + deltaTotal);
-    replaceTextareaRange(nextValue, nextStart, nextEnd);
+    const res = applyLinePrefixEdit(el.value, el.selectionStart, el.selectionEnd, prefix);
+    replaceTextareaRange(res.value, res.selectionStart, res.selectionEnd);
   };
 
   // Inline / block wrapper (** , == , ` , ``` , [](https://)) — zero placeholder text
   const wrapSelection = (before: string, after = '') => {
     const el = textareaRef.current;
     if (!el || !note) return;
-    const value = el.value;
-    const start = el.selectionStart;
-    const end = el.selectionEnd;
-    const selected = value.slice(start, end);
-    const nextValue = value.slice(0, start) + before + selected + after + value.slice(end);
-    const cursorStart = start + before.length;
-    const cursorEnd = cursorStart + selected.length;
-    replaceTextareaRange(nextValue, cursorStart, cursorEnd);
+    const res = wrapSelectionEdit(el.value, el.selectionStart, el.selectionEnd, before, after);
+    replaceTextareaRange(res.value, res.selectionStart, res.selectionEnd);
   };
 
   const handleTextareaKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (!note) return;
     const el = e.currentTarget;
-    const value = el.value;
 
     if (e.key === 'Tab') {
       e.preventDefault();
-      const start = el.selectionStart;
-      const end = el.selectionEnd;
-      const nextBody = value.slice(0, start) + '  ' + value.slice(end);
-      replaceTextareaRange(nextBody, start + 2, start + 2);
+      const res = wrapSelectionEdit(el.value, el.selectionStart, el.selectionEnd, '  ');
+      replaceTextareaRange(res.value, res.selectionStart, res.selectionEnd);
       return;
     }
 
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-      const start = el.selectionStart;
-      const end = el.selectionEnd;
-      const lineStart = value.lastIndexOf('\n', start - 1) + 1;
-      const lineBeforeCursor = value.slice(lineStart, start);
-
-      const emptyListMatch = lineBeforeCursor.match(/^(\s*)(?:[-*+]\s+\[[ xX]\]|[-*+]|\d+\.)\s*$/);
-      if (emptyListMatch) {
+      const res = applySmartEnterEdit(el.value, el.selectionStart, el.selectionEnd);
+      if (res) {
         e.preventDefault();
-        const nextBody = value.slice(0, lineStart) + value.slice(end);
-        replaceTextareaRange(nextBody, lineStart, lineStart);
-        return;
-      }
-
-      const taskMatch = lineBeforeCursor.match(/^(\s*)([-*+])\s+\[[ xX]\]\s+/);
-      if (taskMatch) {
-        e.preventDefault();
-        const prefix = `\n${taskMatch[1]}${taskMatch[2]} [ ] `;
-        const nextBody = value.slice(0, start) + prefix + value.slice(end);
-        replaceTextareaRange(nextBody, start + prefix.length, start + prefix.length);
-        return;
-      }
-
-      const bulletMatch = lineBeforeCursor.match(/^(\s*)([-*+])\s+/);
-      if (bulletMatch) {
-        e.preventDefault();
-        const prefix = `\n${bulletMatch[1]}${bulletMatch[2]} `;
-        const nextBody = value.slice(0, start) + prefix + value.slice(end);
-        replaceTextareaRange(nextBody, start + prefix.length, start + prefix.length);
-        return;
-      }
-
-      const orderedMatch = lineBeforeCursor.match(/^(\s*)(\d+)\.\s+/);
-      if (orderedMatch) {
-        e.preventDefault();
-        const nextNum = Number(orderedMatch[2]) + 1;
-        const prefix = `\n${orderedMatch[1]}${nextNum}. `;
-        const nextBody = value.slice(0, start) + prefix + value.slice(end);
-        replaceTextareaRange(nextBody, start + prefix.length, start + prefix.length);
-        return;
+        replaceTextareaRange(res.value, res.selectionStart, res.selectionEnd);
       }
     }
   };

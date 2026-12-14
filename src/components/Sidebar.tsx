@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import type { FolderTreeNode, GitHubConfig, NoteRecord } from '../types';
 import { getNoteDisplayTitle, getNotePreview, isCodeFile } from '../lib/markdown';
+import { buildFolderTree } from '../lib/workspace';
 import { BottomSheet } from './ui/BottomSheet';
 import { SpringPopover, type PopoverAnchor } from './ui/SpringPopover';
 import { SwipeRow, type SwipeAction } from './ui/SwipeRow';
@@ -78,92 +79,6 @@ interface SidebarProps {
   onResolveSyncIssue: (path: string, action: 'force-push' | 'use-remote' | 'discard-local') => void;
   onSync: () => void;
   onOpenSettings: () => void;
-}
-
-function buildTree(
-  notes: NoteRecord[],
-  customFolders: string[],
-  folderOrder: string[],
-  pinnedFolders: string[]
-): FolderTreeNode[] {
-  const root: FolderTreeNode[] = [];
-  const folderMap = new Map<string, FolderTreeNode>();
-  const pinnedSet = new Set(pinnedFolders);
-  const orderIndex = new Map<string, number>();
-  folderOrder.forEach((p, idx) => orderIndex.set(p, idx));
-
-  const ensureFolder = (folderPath: string): FolderTreeNode => {
-    const cleaned = folderPath.replace(/^\/+|\/+$/g, '');
-    const existing = folderMap.get(cleaned);
-    if (existing) return existing;
-
-    const parts = cleaned.split('/');
-    const name = parts[parts.length - 1];
-    const node: FolderTreeNode = {
-      name,
-      path: cleaned,
-      type: 'folder',
-      children: [],
-    };
-    folderMap.set(cleaned, node);
-
-    if (parts.length === 1) {
-      root.push(node);
-    } else {
-      const parent = ensureFolder(parts.slice(0, -1).join('/'));
-      parent.children!.push(node);
-    }
-    return node;
-  };
-
-  for (const folder of customFolders) {
-    if (folder.trim()) ensureFolder(folder.trim());
-  }
-
-  for (const note of notes) {
-    const parts = note.path.split('/');
-    const fileNode: FolderTreeNode = {
-      name: getNoteDisplayTitle(note.path, note.content),
-      path: note.path,
-      type: 'file',
-      note,
-    };
-    if (parts.length === 1) {
-      root.push(fileNode);
-    } else {
-      const folder = ensureFolder(parts.slice(0, -1).join('/'));
-      folder.children!.push(fileNode);
-    }
-  }
-
-  const sortNodes = (nodes: FolderTreeNode[]) => {
-    nodes.sort((a, b) => {
-      if (a.type !== b.type) return a.type === 'folder' ? -1 : 1;
-      if (a.type === 'file' && b.type === 'file') {
-        return (b.note?.updatedAt ?? 0) - (a.note?.updatedAt ?? 0);
-      }
-      // 1. Pinned folders always come first
-      const aPinned = pinnedSet.has(a.path);
-      const bPinned = pinnedSet.has(b.path);
-      if (aPinned !== bPinned) return aPinned ? -1 : 1;
-
-      // 2. Explicit order from .zhiwu.json
-      const aIdx = orderIndex.get(a.path);
-      const bIdx = orderIndex.get(b.path);
-      if (aIdx !== undefined && bIdx !== undefined) return aIdx - bIdx;
-      if (aIdx !== undefined) return -1;
-      if (bIdx !== undefined) return 1;
-
-      // 3. Fallback alphabetical zh-CN
-      return a.name.localeCompare(b.name, 'zh-CN');
-    });
-    for (const n of nodes) {
-      if (n.children) sortNodes(n.children);
-    }
-  };
-
-  sortNodes(root);
-  return root;
 }
 
 function formatSyncTime(ts?: number): string {
@@ -256,7 +171,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   );
 
   const tree = useMemo(
-    () => buildTree(visibleNotes, customFolders, folderOrder, pinnedFolders),
+    () => buildFolderTree(visibleNotes, customFolders, folderOrder, pinnedFolders),
     [visibleNotes, customFolders, folderOrder, pinnedFolders]
   );
 

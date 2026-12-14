@@ -56,12 +56,16 @@ function encodeRepoPath(path: string): string {
     .join('/');
 }
 
-function parseRepo(repo: string): { owner: string; name: string } {
-  const trimmed = repo
+export function normalizeRepoSlug(repo: string): string {
+  return repo
     .trim()
-    .replace(/^https?:\/\/github\.com\//, '')
-    .replace(/\.git$/, '')
+    .replace(/^https?:\/\/github\.com\//i, '')
+    .replace(/\.git$/i, '')
     .replace(/^\/+|\/+$/g, '');
+}
+
+function parseRepo(repo: string): { owner: string; name: string } {
+  const trimmed = normalizeRepoSlug(repo);
   const parts = trimmed.split('/');
   if (parts.length !== 2 || !parts[0] || !parts[1]) {
     throw new GitHubError(400, '仓库格式应为 用户名/仓库名，例如 owner/repo');

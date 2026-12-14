@@ -1,0 +1,119 @@
+import { describe, expect, it } from 'vitest';
+import type { NoteRecord, SyncMeta, WorkspaceMetaRecord } from '../types';
+import type { SyncLocalStore } from './sync';
+import {
+  buildFolderTree,
+  collectAvailableFolders,
+  createWorkspaceStore,
+  normalizeNotePath,
+  resolveCollisionSafePath,
+} from './workspace';
+
+function createMemoryStore(): SyncLocalStore {
+  const notesByNs = new Map<string, Map<string, NoteRecord>>();
+  const metaByNs = new Map<string, WorkspaceMetaRecord>();
+  const syncMetaByNs = new Map<string, SyncMeta>();
+
+  const bucket = (ns: string) => {
+    let m = notesByNs.get(ns);
+    if (!m) {
+      m = new Map();
+      notesByNs.set(ns, m);
+    }
+    return m;
+  };
+
+  return {
+    async getAllNotes(ns) {
+      return [...bucket(ns).values()].map((n) => ({ ...n }));
+    },
+    async getNote(path, ns) {
+      const hit = bucket(ns).get(path);
+      return hit ? { ...hit } : undefined;
+    },
+    async saveNote(note, ns) {
+      bucket(ns).set(note.path, { ...note });
+    },
+    async removeNoteRecord(path, ns) {
+      bucket(ns).delete(path);
+    },
+    async getWorkspaceMetaRecord(ns) {
+      const hit = metaByNs.get(ns);
+      return hit ? { ...hit, meta: { ...hit.meta } } : null;
+    },
+    async saveWorkspaceMetaRecord(record, ns) {
+      metaByNs.set(ns, { ...record, meta: { ...record.meta } });
+    },
+    async saveSyncMeta(meta, ns) {
+      syncMetaByNs.set(ns, { ...meta });
+    },
+  };
+}
+
+describe('WorkspaceStore', () => {
+  it('normalizes paths differently for notes mode vs code mode', () => {
+    expect(normalizeNotePath('hello', 'notes')).toBe('one/hello.md');
+    expect(normalizeNotePath('/docs/readme.txt/', 'notes')).toBe('docs/readme.txt');
+    expect(normalizeNotePath('Makefile', 'code')).toBe('Makefile');
+    expect(normalizeNotePath('/src/app.ts/', 'code')).toBe('src/app.ts');
+  });
+
+  it('resolves collision-safe suffixes for both extensioned and extensionless files', () => {
+    expect(resolveCollisionSafePath('one/a.md', ['one/a.md', 'one/a-1.md'])).toBe('one/a-2.md');
+    expect(resolveCollisionSafePath('Makefile', ['Makefile'])).toBe('Makefile-1');
+    expect(resolveCollisionSafePath('one/a.md', ['one/a.md'], 'one/a.md')).toBe('one/a.md');
+  });
+
+  it('tombstones synced notes and removes local-only notes on rename and delete', async () => {
+    const store = createMemoryStore();
+    const ws = createWorkspaceStore({ store, now: () => 500 });
+
+    await store.saveNote(
+      { path: 'one/synced.md', content: 'hi', sha: 'sha-1', updatedAt: 100, status: 'synced' },
+      'ns1'
+    );
+    await store.saveNote(
+      { path: 'one/local.md', content: 'draft', updatedAt: 100, status: 'local-only' },
+      'ns1'
+    );
+
+    const renamed = await ws.renameNote('ns1', 'one/synced.md', 'one/renamed.md');
+    expect(renamed.ok).toBe(true);
+    expect((await store.getNote('one/synced.md', 'ns1'))?.status).toBe('deleted');
+    expect((await store.getNote('one/renamed.md', 'ns1'))?.status).toBe('local-only');
+
+    await ws.deleteNote('ns1', 'one/local.md');
+    expect(await store.getNote('one/local.md', 'ns1')).toBeUndefined();
+  });
+
+  it('relocates folder notes with collision-safe names and tombstones synced originals', async () => {
+    const store = createMemoryStore();
+    const ws = createWorkspaceStore({ store, now: () => 800 });
+
+    await store.saveNote(
+      { path: 'one/dup.md', content: 'existing', updatedAt: 100, status: 'local-only' },
+      'ns1'
+    );
+    await store.saveNote(
+      { path: 'work/dup.md', content: 'from-work', sha: 'sha-w', updatedAt: 100, status: 'synced' },
+      'ns1'
+    );
+
+    const res = await ws.deleteFolder('ns1', 'work');
+    expect(res.movedCount).toBe(1);
+    expect(res.relocatedPaths.get('work/dup.md')).toBe('one/dup-1.md');
+    expect((await store.getNote('work/dup.md', 'ns1'))?.status).toBe('deleted');
+    expect((await store.getNote('one/dup-1.md', 'ns1'))?.content).toBe('from-work');
+  });
+
+  it('builds sorted folder tree respecting pinned folders and explicit folderOrder', () => {
+    const notes: NoteRecord[] = [
+      { path: 'alpha/a.md', content: '# A', updatedAt: 100, status: 'synced' },
+      { path: 'beta/b.md', content: '# B', updatedAt: 200, status: 'synced' },
+      { path: 'gamma/c.md', content: '# C', updatedAt: 300, status: 'synced' },
+    ];
+    const tree = buildFolderTree(notes, ['empty'], ['beta', 'alpha'], ['gamma']);
+    expect(tree.map((n) => n.path)).toEqual(['gamma', 'beta', 'alpha', 'empty']);
+    expect(collectAvailableFolders(notes, ['empty'])).toEqual(['alpha', 'beta', 'empty', 'gamma']);
+  });
+});

@@ -1,0 +1,413 @@
+import { describe, expect, it } from 'vitest';
+import type {
+  GitHubConfig,
+  NoteRecord,
+  SyncMeta,
+  WorkspaceMetaRecord,
+} from '../types';
+import { GitHubError, type GitHubFileResult, type GitHubTreeResponse } from './github';
+import {
+  createSyncEngine,
+  isNoteFile,
+  normalizeWorkspaceMeta,
+  resolveSyncNamespace,
+  WORKSPACE_META_PATH,
+  type SyncLocalStore,
+  type SyncRemoteRepo,
+} from './sync';
+
+function createMemoryStore(): SyncLocalStore & {
+  notesByNs: Map<string, Map<string, NoteRecord>>;
+  metaByNs: Map<string, WorkspaceMetaRecord>;
+  syncMetaByNs: Map<string, SyncMeta>;
+} {
+  const notesByNs = new Map<string, Map<string, NoteRecord>>();
+  const metaByNs = new Map<string, WorkspaceMetaRecord>();
+  const syncMetaByNs = new Map<string, SyncMeta>();
+
+  const bucket = (ns: string) => {
+    let map = notesByNs.get(ns);
+    if (!map) {
+      map = new Map();
+      notesByNs.set(ns, map);
+    }
+    return map;
+  };
+
+  return {
+    notesByNs,
+    metaByNs,
+    syncMetaByNs,
+    async getAllNotes(ns) {
+      return [...bucket(ns).values()].map((n) => ({ ...n }));
+    },
+    async getNote(path, ns) {
+      const hit = bucket(ns).get(path);
+      return hit ? { ...hit } : undefined;
+    },
+    async saveNote(note, ns) {
+      bucket(ns).set(note.path, { ...note });
+    },
+    async removeNoteRecord(path, ns) {
+      bucket(ns).delete(path);
+    },
+    async getWorkspaceMetaRecord(ns) {
+      const hit = metaByNs.get(ns);
+      return hit ? { ...hit, meta: { ...hit.meta } } : null;
+    },
+    async saveWorkspaceMetaRecord(record, ns) {
+      metaByNs.set(ns, { ...record, meta: { ...record.meta } });
+    },
+    async saveSyncMeta(meta, ns) {
+      syncMetaByNs.set(ns, { ...meta });
+    },
+  };
+}
+
+interface MockRemoteFile {
+  content: string;
+  sha: string;
+}
+
+function createMockRemote(initial: Record<string, MockRemoteFile> = {}) {
+  const files = new Map<string, MockRemoteFile>(Object.entries(initial));
+  let shaCounter = 1;
+  const hooks: {
+    onPut?: (path: string, content: string, sha?: string) => Promise<{ sha: string } | void>;
+    onDelete?: (path: string, sha: string) => Promise<void>;
+    onFetchFile?: (path: string) => Promise<GitHubFileResult | void>;
+  } = {};
+
+  const remote: SyncRemoteRepo = {
+    async fetchTree(): Promise<GitHubTreeResponse> {
+      return {
+        sha: `tree-${shaCounter}`,
+        truncated: false,
+        tree: [...files.entries()].map(([path, f]) => ({
+          path,
+          mode: '100644',
+          type: 'blob',
+          sha: f.sha,
+          size: f.content.length,
+        })),
+      };
+    },
+    async fetchBlob(_cfg, sha) {
+      for (const f of files.values()) {
+        if (f.sha === sha) return f.content;
+      }
+      throw new GitHubError(404, `Blob ${sha} not found`);
+    },
+    async fetchFile(_cfg, path) {
+      if (hooks.onFetchFile) {
+        const res = await hooks.onFetchFile(path);
+        if (res) return res;
+      }
+      const f = files.get(path);
+      if (!f) throw new GitHubError(404, 'Not Found');
+      return { ...f };
+    },
+    async putFile(_cfg, path, content, sha) {
+      if (hooks.onPut) {
+        const res = await hooks.onPut(path, content, sha);
+        if (res) return res;
+      }
+      const existing = files.get(path);
+      if (existing && existing.sha !== sha) {
+        throw new GitHubError(409, 'SHA mismatch');
+      }
+      const nextSha = `sha-${++shaCounter}`;
+      files.set(path, { content, sha: nextSha });
+      return { sha: nextSha };
+    },
+    async deleteFile(_cfg, path, sha) {
+      if (hooks.onDelete) {
+        await hooks.onDelete(path, sha);
+      }
+      const existing = files.get(path);
+      if (!existing) throw new GitHubError(404, 'Not Found');
+      if (existing.sha !== sha) throw new GitHubError(409, 'SHA mismatch');
+      files.delete(path);
+    },
+  };
+
+  return { remote, files, hooks };
+}
+
+const repoA: GitHubConfig = {
+  id: 'repo-a',
+  repo: 'demo/notes-a',
+  branch: 'main',
+  token: 'tok-a',
+  repoMode: 'notes',
+};
+
+const repoB: GitHubConfig = {
+  id: 'repo-b',
+  repo: 'demo/notes-b',
+  branch: 'main',
+  token: 'tok-b',
+  repoMode: 'notes',
+};
+
+describe('SyncEngine', () => {
+  it('resolves namespace consistently from config id', () => {
+    expect(resolveSyncNamespace(repoA)).toBe('repo-a');
+    expect(resolveSyncNamespace({ ...repoA, id: '  ' })).toBe('default');
+    expect(resolveSyncNamespace(null)).toBe('default');
+  });
+
+  it('filters notes vs code files accurately', () => {
+    expect(isNoteFile('one/hello.md', 'notes')).toBe(true);
+    expect(isNoteFile('.hidden/secret.md', 'notes')).toBe(false);
+    expect(isNoteFile(WORKSPACE_META_PATH, 'notes')).toBe(false);
+    expect(isNoteFile('Makefile', 'code', 200)).toBe(true);
+    expect(isNoteFile('node_modules/pkg/index.js', 'code', 200)).toBe(false);
+    expect(isNoteFile('logo.png', 'code', 200)).toBe(false);
+    expect(isNoteFile('huge.txt', 'code', 2 * 1024 * 1024)).toBe(false);
+  });
+
+  it('preserves in-flight edits made while a push is in progress', async () => {
+    const store = createMemoryStore();
+    const { remote, files, hooks } = createMockRemote({
+      'one/draft.md': { content: 'v1', sha: 'sha-v1' },
+    });
+    await store.saveNote(
+      {
+        path: 'one/draft.md',
+        content: 'v2-uploading',
+        sha: 'sha-v1',
+        updatedAt: 1000,
+        status: 'dirty',
+      },
+      'repo-a'
+    );
+
+    // Simulate user typing again while putFile is in flight
+    hooks.onPut = async (path, content) => {
+      await store.saveNote(
+        {
+          path,
+          content: 'v3-typed-in-flight',
+          sha: 'sha-v1',
+          updatedAt: 2000,
+          status: 'dirty',
+        },
+        'repo-a'
+      );
+      files.set(path, { content, sha: 'sha-v2' });
+      return { sha: 'sha-v2' };
+    };
+
+    const engine = createSyncEngine({ store, remote, now: () => 3000 });
+    const summary = await engine.sync(repoA);
+
+    expect(summary.pushed).toBe(1);
+    const saved = await store.getNote('one/draft.md', 'repo-a');
+    expect(saved?.content).toBe('v3-typed-in-flight');
+    expect(saved?.sha).toBe('sha-v2');
+    expect(saved?.status).toBe('dirty');
+  });
+
+  it('converges 409 push when remote content matches local, and marks conflict when it differs', async () => {
+    const store = createMemoryStore();
+    const { remote } = createMockRemote({
+      'one/same.md': { content: 'identical', sha: 'sha-remote-same' },
+      'one/diff.md': { content: 'remote-version', sha: 'sha-remote-diff' },
+    });
+
+    await store.saveNote(
+      { path: 'one/same.md', content: 'identical', sha: 'stale-sha', updatedAt: 100, status: 'dirty' },
+      'repo-a'
+    );
+    await store.saveNote(
+      { path: 'one/diff.md', content: 'local-version', sha: 'stale-sha', updatedAt: 100, status: 'dirty' },
+      'repo-a'
+    );
+
+    const engine = createSyncEngine({ store, remote, now: () => 500 });
+    const summary = await engine.sync(repoA);
+
+    expect(summary.conflicts).toBe(1);
+    const same = await store.getNote('one/same.md', 'repo-a');
+    expect(same?.status).toBe('synced');
+    expect(same?.sha).toBe('sha-remote-same');
+
+    const diff = await store.getNote('one/diff.md', 'repo-a');
+    expect(diff?.status).toBe('conflict');
+    expect(diff?.conflictRemoteContent).toBe('remote-version');
+    expect(diff?.conflictRemoteSha).toBe('sha-remote-diff');
+  });
+
+  it('retries stale-SHA delete cleanly and removes local tombstone on 404', async () => {
+    const store = createMemoryStore();
+    const { remote, files } = createMockRemote({
+      'one/stale-del.md': { content: 'remote-updated', sha: 'sha-latest' },
+    });
+
+    await store.saveNote(
+      { path: 'one/stale-del.md', content: 'old', sha: 'sha-old', updatedAt: 100, status: 'deleted' },
+      'repo-a'
+    );
+    await store.saveNote(
+      { path: 'one/already-gone.md', content: 'old', sha: 'sha-gone', updatedAt: 100, status: 'deleted' },
+      'repo-a'
+    );
+
+    const engine = createSyncEngine({ store, remote, now: () => 500 });
+    const summary = await engine.sync(repoA);
+
+    expect(summary.deleted).toBe(1);
+    expect(summary.failed).toBe(0);
+    expect(files.has('one/stale-del.md')).toBe(false);
+    expect(await store.getNote('one/stale-del.md', 'repo-a')).toBeUndefined();
+    expect(await store.getNote('one/already-gone.md', 'repo-a')).toBeUndefined();
+  });
+
+  it('isolates per-note push failures without blocking other notes or pulls', async () => {
+    const store = createMemoryStore();
+    const { remote, hooks } = createMockRemote({
+      'one/remote-new.md': { content: 'from-cloud', sha: 'sha-cloud' },
+    });
+
+    await store.saveNote(
+      { path: 'one/bad.md', content: 'fail me', updatedAt: 100, status: 'local-only' },
+      'repo-a'
+    );
+    await store.saveNote(
+      { path: 'one/good.md', content: 'push me', updatedAt: 100, status: 'local-only' },
+      'repo-a'
+    );
+
+    hooks.onPut = async (path) => {
+      if (path === 'one/bad.md') throw new GitHubError(500, 'Internal Error');
+    };
+
+    const engine = createSyncEngine({ store, remote, now: () => 600 });
+    const summary = await engine.sync(repoA);
+
+    expect(summary.failed).toBe(1);
+    expect(summary.failedPaths).toEqual(['one/bad.md']);
+    expect(summary.pushed).toBe(1);
+    expect(summary.pulled).toBe(1);
+    expect((await store.getNote('one/bad.md', 'repo-a'))?.syncError).toContain('Internal Error');
+    expect((await store.getNote('one/good.md', 'repo-a'))?.status).toBe('synced');
+    expect((await store.getNote('one/remote-new.md', 'repo-a'))?.content).toBe('from-cloud');
+  });
+
+  it('merges .zhiwu.json by updatedAt on 409 conflict', async () => {
+    const store = createMemoryStore();
+    const remoteMeta = normalizeWorkspaceMeta({
+      folderOrder: ['remote-dir'],
+      pinnedNotes: ['one/remote.md'],
+      updatedAt: 2000,
+    });
+    const { remote } = createMockRemote({
+      [WORKSPACE_META_PATH]: {
+        content: JSON.stringify(remoteMeta),
+        sha: 'meta-remote-sha',
+      },
+    });
+
+    await store.saveWorkspaceMetaRecord(
+      {
+        meta: normalizeWorkspaceMeta({
+          folderOrder: ['local-dir'],
+          pinnedNotes: ['one/local.md'],
+          updatedAt: 1000,
+        }),
+        sha: 'meta-stale-sha',
+        dirty: true,
+      },
+      'repo-a'
+    );
+
+    const engine = createSyncEngine({ store, remote, now: () => 2500 });
+    const summary = await engine.sync(repoA);
+
+    expect(summary.metaUpdated).toBe(true);
+    const savedMeta = await store.getWorkspaceMetaRecord('repo-a');
+    expect(savedMeta?.dirty).toBe(false);
+    expect(savedMeta?.meta.folderOrder).toEqual(['remote-dir']);
+  });
+
+  it('refreshes a single note strictly within its explicit namespace and honors cooldown', async () => {
+    const store = createMemoryStore();
+    const { remote } = createMockRemote({
+      'one/doc.md': { content: 'updated-on-github', sha: 'sha-2' },
+    });
+
+    await store.saveNote(
+      { path: 'one/doc.md', content: 'old-a', sha: 'sha-1', updatedAt: 100, status: 'synced' },
+      'repo-a'
+    );
+    await store.saveNote(
+      { path: 'one/doc.md', content: 'untouched-b', sha: 'sha-b', updatedAt: 100, status: 'synced' },
+      'repo-b'
+    );
+
+    let clock = 10_000;
+    const engine = createSyncEngine({ store, remote, now: () => clock });
+
+    const refreshed = await engine.refreshNote(repoA, 'one/doc.md');
+    expect(refreshed?.content).toBe('updated-on-github');
+    expect(refreshed?.sha).toBe('sha-2');
+    // Repo B must remain completely untouched
+    expect((await store.getNote('one/doc.md', 'repo-b'))?.content).toBe('untouched-b');
+
+    // Within 30s cooldown, second refresh is skipped
+    clock += 5_000;
+    expect(await engine.refreshNote(repoA, 'one/doc.md')).toBeNull();
+  });
+
+  it('resolves conflicts (keep-local, use-remote, save-both) and sync issues cleanly', async () => {
+    const store = createMemoryStore();
+    const { remote } = createMockRemote({
+      'one/c.md': { content: 'cloud-c', sha: 'sha-cloud-c' },
+    });
+
+    await store.saveNote(
+      {
+        path: 'one/c.md',
+        content: 'local-c',
+        sha: 'sha-old',
+        updatedAt: 100,
+        status: 'conflict',
+        conflictRemoteContent: 'cloud-c',
+        conflictRemoteSha: 'sha-cloud-c',
+      },
+      'repo-a'
+    );
+
+    const engine = createSyncEngine({ store, remote, now: () => 900 });
+    const resolved = await engine.resolveConflict(repoA, 'one/c.md', 'save-both');
+    expect(resolved).toBe(true);
+
+    const mainNote = await store.getNote('one/c.md', 'repo-a');
+    const copyNote = await store.getNote('one/c (本地副本).md', 'repo-a');
+    expect(mainNote?.status).toBe('synced');
+    expect(mainNote?.content).toBe('cloud-c');
+    expect(copyNote?.status).toBe('local-only');
+    expect(copyNote?.content).toBe('local-c');
+
+    // Sync issue: force-push on missing remote file converts to local-only
+    await store.saveNote(
+      {
+        path: 'one/missing.md',
+        content: 'stuck',
+        sha: 'dead-sha',
+        updatedAt: 100,
+        status: 'dirty',
+        syncError: '409',
+      },
+      'repo-a'
+    );
+    const issueRes = await engine.resolveSyncIssue(repoA, 'one/missing.md', 'force-push');
+    expect(issueRes.outcome).toBe('queued-force-push');
+    expect(issueRes.shouldSync).toBe(true);
+    const fixed = await store.getNote('one/missing.md', 'repo-a');
+    expect(fixed?.status).toBe('local-only');
+    expect(fixed?.sha).toBeUndefined();
+    expect(fixed?.syncError).toBeUndefined();
+  });
+});

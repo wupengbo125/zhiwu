@@ -14,8 +14,15 @@ import {
   saveWorkspaceMetaRecord,
   setActiveDbNamespace,
 } from './lib/db';
-import { syncWithGitHub } from './lib/sync';
-import { fetchFileByPath, GitHubError } from './lib/github';
+import { defaultSyncEngine, resolveSyncNamespace } from './lib/sync';
+import { defaultRepoRegistry } from './lib/repos';
+import {
+  collectAvailableFolders,
+  DEFAULT_FOLDER,
+  defaultWorkspaceStore,
+  getFolderOfPath,
+  resolveCollisionSafePath,
+} from './lib/workspace';
 import {
   extractFirstLineTitle,
   extractHeadings,
@@ -23,9 +30,14 @@ import {
   sanitizeFileName,
 } from './lib/markdown';
 import {
-  DEFAULT_TYPOGRAPHY,
-  getSkinOption,
-  resolveThemeMode,
+  applyAppearanceToDom,
+  loadSkin,
+  loadThemeMode,
+  loadTypography,
+  saveSkin,
+  saveThemeMode,
+  saveTypography,
+  subscribeSystemAppearance,
   type SkinKey,
   type ThemeMode,
   type TypographyPrefs,
@@ -38,12 +50,6 @@ import { CommandPalette } from './components/CommandPalette';
 import { TocPanel } from './components/TocPanel';
 import { FloatingSpirit } from './components/SpiritPet';
 
-const CONFIG_KEY = 'zhiwu_github_config_v1';
-const REPOS_KEY = 'zhiwu_github_repos_v2';
-const ACTIVE_REPO_KEY = 'zhiwu_active_repo_id_v2';
-const MODE_KEY = 'zhiwu_theme_mode_v2';
-const SKIN_KEY = 'zhiwu_skin_v2';
-const TYPO_KEY = 'zhiwu_typo_v1';
 const PINNED_KEY = 'zhiwu_pinned_paths_v1';
 const LAST_OPEN_KEY = 'zhiwu_last_open_path_v1';
 const SPIRIT_KEY = 'zhiwu_spirit_v1';
@@ -51,7 +57,6 @@ const SPIRIT_ENABLED_KEY = 'zhiwu_spirit_enabled_v1';
 const FOLDERS_KEY = 'zhiwu_folders_v1';
 const FOLDER_ORDER_KEY = 'zhiwu_folder_order_v1';
 const PINNED_FOLDERS_KEY = 'zhiwu_pinned_folders_v1';
-const DEFAULT_FOLDER = 'one';
 
 const WELCOME_NOTE: NoteRecord = {
   path: `${DEFAULT_FOLDER}/欢迎来到纸坞.md`,
@@ -74,83 +79,7 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
-function loadInitialReposState(): { repos: GitHubConfig[]; activeRepoId: string | null } {
-  try {
-    const rawList = localStorage.getItem(REPOS_KEY);
-    if (rawList) {
-      const parsed = JSON.parse(rawList);
-      if (Array.isArray(parsed)) {
-        const valid = parsed
-          .filter((r): r is GitHubConfig => !!(r && typeof r.repo === 'string' && r.repo && typeof r.token === 'string' && r.token))
-          .map((r, idx) => ({
-            ...r,
-            id: r.id || (idx === 0 ? 'default' : `repo_${idx}`),
-            branch: r.branch || 'main',
-            repoMode: r.repoMode || 'notes',
-          }));
-        const savedActive = localStorage.getItem(ACTIVE_REPO_KEY);
-        const activeId =
-          savedActive && valid.some((r) => r.id === savedActive)
-            ? savedActive
-            : valid[0]?.id ?? null;
-        return { repos: valid, activeRepoId: activeId };
-      }
-    }
-    // Seamless migration from legacy single-repo config
-    const legacyRaw = localStorage.getItem(CONFIG_KEY);
-    if (legacyRaw) {
-      const legacy = JSON.parse(legacyRaw) as GitHubConfig;
-      if (legacy?.repo && legacy?.token) {
-        const migrated: GitHubConfig = {
-          ...legacy,
-          id: 'default',
-          branch: legacy.branch || 'main',
-          repoMode: legacy.repoMode || 'notes',
-        };
-        localStorage.setItem(REPOS_KEY, JSON.stringify([migrated]));
-        localStorage.setItem(ACTIVE_REPO_KEY, migrated.id!);
-        return { repos: [migrated], activeRepoId: migrated.id! };
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return { repos: [], activeRepoId: null };
-}
 
-function loadThemeMode(): ThemeMode {
-  const saved = localStorage.getItem(MODE_KEY);
-  if (saved === 'system' || saved === 'light' || saved === 'dark') return saved;
-  return 'system';
-}
-
-function loadSkin(): SkinKey {
-  const saved = localStorage.getItem(SKIN_KEY);
-  return getSkinOption(saved || 'cinnabar').key;
-}
-
-function applyAppearanceToDom(nextMode: ThemeMode, nextSkin: SkinKey) {
-  const resolved = resolveThemeMode(nextMode);
-  const root = document.documentElement;
-  root.setAttribute('data-mode', resolved);
-  root.setAttribute('data-skin', nextSkin);
-  document.body.setAttribute('data-mode', resolved);
-  document.body.removeAttribute('data-skin');
-  if (resolved === 'dark') root.classList.add('dark');
-  else root.classList.remove('dark');
-
-  const skinOpt = getSkinOption(nextSkin);
-  const color = resolved === 'dark' ? skinOpt.themeColorDark : skinOpt.themeColorLight;
-  root.style.backgroundColor = color;
-  document.body.style.backgroundColor = color;
-
-  // Replace meta[name="theme-color"] so iOS standalone PWA repaints the status bar immediately
-  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.remove());
-  const meta = document.createElement('meta');
-  meta.setAttribute('name', 'theme-color');
-  meta.setAttribute('content', color);
-  document.head.appendChild(meta);
-}
 
 function loadSpirit(): SpiritKey {
   const saved = localStorage.getItem(SPIRIT_KEY);
@@ -168,16 +97,6 @@ function loadCustomFolders(): string[] {
     return list.includes(DEFAULT_FOLDER) ? list : [DEFAULT_FOLDER, ...list];
   } catch {
     return [DEFAULT_FOLDER];
-  }
-}
-
-function loadTypography(): TypographyPrefs {
-  try {
-    const raw = localStorage.getItem(TYPO_KEY);
-    if (!raw) return DEFAULT_TYPOGRAPHY;
-    return { ...DEFAULT_TYPOGRAPHY, ...JSON.parse(raw) };
-  } catch {
-    return DEFAULT_TYPOGRAPHY;
   }
 }
 
@@ -202,10 +121,6 @@ function loadStringArray(key: string): string[] {
   }
 }
 
-function getFolderOfPath(path: string | null): string | null {
-  if (!path || !path.includes('/')) return null;
-  return path.split('/').slice(0, -1).join('/');
-}
 
 export default function App() {
   const [notes, setNotes] = useState<NoteRecord[]>([]);
@@ -435,7 +350,7 @@ export default function App() {
   };
 
   const initialRepos = useMemo(() => {
-    const state = loadInitialReposState();
+    const state = defaultRepoRegistry.load();
     setActiveDbNamespace(state.activeRepoId);
     return state;
   }, []);
@@ -474,7 +389,6 @@ export default function App() {
   configRef.current = config;
   const prevOnlineRef = useRef<boolean>(navigator.onLine);
   const lastSyncedAtRef = useRef<number>(0);
-  const noteCheckTimeRef = useRef<Map<string, number>>(new Map());
   const autoSyncTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const flushEditorDraftRef = useRef<(() => Promise<string | null>) | null>(null);
@@ -512,39 +426,16 @@ export default function App() {
   // Sync data-mode, data-skin, dark class, and theme-color meta tag
   useEffect(() => {
     const apply = () => applyAppearanceToDom(themeMode, skin);
-
     apply();
-    localStorage.setItem(MODE_KEY, themeMode);
-    localStorage.setItem(SKIN_KEY, skin);
-
-    if (themeMode === 'system' && window.matchMedia) {
-      const mq = window.matchMedia('(prefers-color-scheme: dark)');
-      const onVisibility = () => {
-        if (document.visibilityState === 'visible') apply();
-      };
-      if (typeof mq.addEventListener === 'function') {
-        mq.addEventListener('change', apply);
-      } else if (typeof mq.addListener === 'function') {
-        mq.addListener(apply);
-      }
-      document.addEventListener('visibilitychange', onVisibility);
-      window.addEventListener('pageshow', apply);
-      window.addEventListener('focus', apply);
-      return () => {
-        if (typeof mq.removeEventListener === 'function') {
-          mq.removeEventListener('change', apply);
-        } else if (typeof mq.removeListener === 'function') {
-          mq.removeListener(apply);
-        }
-        document.removeEventListener('visibilitychange', onVisibility);
-        window.removeEventListener('pageshow', apply);
-        window.removeEventListener('focus', apply);
-      };
+    saveThemeMode(themeMode);
+    saveSkin(skin);
+    if (themeMode === 'system') {
+      return subscribeSystemAppearance(apply);
     }
   }, [themeMode, skin]);
 
   useEffect(() => {
-    localStorage.setItem(TYPO_KEY, JSON.stringify(typography));
+    saveTypography(typography);
   }, [typography]);
 
   useEffect(() => {
@@ -648,12 +539,12 @@ export default function App() {
         return;
       }
 
-      const syncNamespace = cfg.id || cfg.repo || 'default';
+      const syncNamespace = resolveSyncNamespace(cfg);
       syncingRef.current = true;
       setIsSyncing(true);
       setSyncStatusText('同步中...');
       try {
-        const res = await syncWithGitHub(cfg, (msg) => {
+        const res = await defaultSyncEngine.sync(cfg, (msg) => {
           if (getActiveDbNamespace() === syncNamespace) {
             setSyncStatusText(msg);
           }
@@ -689,7 +580,7 @@ export default function App() {
         const queued = pendingSyncRef.current;
         if (queued) {
           pendingSyncRef.current = null;
-          const queuedNs = queued.cfg.id || queued.cfg.repo || 'default';
+          const queuedNs = resolveSyncNamespace(queued.cfg);
           if (queuedNs === getActiveDbNamespace()) {
             void runSync(queued.cfg, queued.silent);
           }
@@ -748,60 +639,11 @@ export default function App() {
   const refreshNoteFromRemote = useCallback(async (path: string) => {
     const cfg = configRef.current;
     if (!cfg || !navigator.onLine || syncingRef.current) return;
-    const ns = cfg.id || cfg.repo || 'default';
-    const cacheKey = `${ns}:${path}`;
-    const now = Date.now();
-    if (now - (noteCheckTimeRef.current.get(cacheKey) ?? 0) < 30_000) return;
-    noteCheckTimeRef.current.set(cacheKey, now);
-
+    const ns = resolveSyncNamespace(cfg);
     try {
-      const local = await getNote(path);
-      if (!local || local.status === 'deleted' || !local.sha) return;
-
-      const remote = await fetchFileByPath(cfg, path);
-      if (getActiveDbNamespace() !== ns) return;
-      if (remote.sha === local.sha) return;
-
-      const fresh = await getNote(path);
-      if (!fresh || fresh.status === 'deleted' || fresh.sha === remote.sha) return;
-
-      let updated: NoteRecord | null = null;
-      if (fresh.status === 'synced') {
-        updated = {
-          ...fresh,
-          content: remote.content,
-          sha: remote.sha,
-          updatedAt: Date.now(),
-          status: 'synced',
-          conflictRemoteContent: undefined,
-          conflictRemoteSha: undefined,
-          syncError: undefined,
-        };
-      } else if (fresh.status === 'dirty') {
-        updated =
-          remote.content === fresh.content
-            ? {
-                ...fresh,
-                sha: remote.sha,
-                updatedAt: Date.now(),
-                status: 'synced',
-                conflictRemoteContent: undefined,
-                conflictRemoteSha: undefined,
-                syncError: undefined,
-              }
-            : {
-                ...fresh,
-                status: 'conflict',
-                conflictRemoteContent: remote.content,
-                conflictRemoteSha: remote.sha,
-                updatedAt: Date.now(),
-              };
-      }
-
-      if (updated) {
-        await saveNote(updated);
-        const saved = updated;
-        setNotes((prev) => prev.map((n) => (n.path === path ? saved : n)));
+      const updated = await defaultSyncEngine.refreshNote(cfg, path);
+      if (updated && getActiveDbNamespace() === ns) {
+        setNotes((prev) => prev.map((n) => (n.path === path ? updated : n)));
       }
     } catch {
       // 后台单篇检查静默失败，不打断阅读
@@ -853,7 +695,6 @@ export default function App() {
 
   const persistWorkspaceMeta = useCallback(
     async (patch: Partial<Omit<WorkspaceMeta, 'version' | 'updatedAt'>>) => {
-      const prevRecord = await getWorkspaceMetaRecord();
       const nextMeta: WorkspaceMeta = {
         version: 1,
         folderOrder: patch.folderOrder ?? folderOrder,
@@ -862,11 +703,7 @@ export default function App() {
         emptyFolders: patch.emptyFolders ?? customFolders,
         updatedAt: Date.now(),
       };
-      await saveWorkspaceMetaRecord({
-        meta: nextMeta,
-        sha: prevRecord?.sha,
-        dirty: true,
-      });
+      await defaultWorkspaceStore.saveWorkspaceMeta(getActiveDbNamespace(), nextMeta);
       scheduleAutoSync();
     },
     [folderOrder, pinnedFolders, pinnedPaths, customFolders, scheduleAutoSync]
@@ -874,32 +711,11 @@ export default function App() {
 
   const handleRenameNote = useCallback(
     async (oldPath: string, newPath: string, silent = false) => {
-      const targetExisting = await getNote(newPath);
-      if (targetExisting && targetExisting.status !== 'deleted') {
-        if (!silent) showToast('已存在同名笔记，请换个名字');
+      const res = await defaultWorkspaceStore.renameNote(getActiveDbNamespace(), oldPath, newPath);
+      if (!res.ok) {
+        if (res.reason === 'duplicate' && !silent) showToast('已存在同名笔记，请换个名字');
         return;
       }
-      // 直接从 IndexedDB 读取最新落盘记录，避免非受控编辑刚 flush 后读到旧闭包空正文
-      const existing = await getNote(oldPath);
-      if (!existing || existing.status === 'deleted') return;
-
-      if (existing.sha) {
-        await saveNote({
-          ...existing,
-          status: 'deleted',
-          updatedAt: Date.now(),
-        });
-      } else {
-        await removeNoteRecord(oldPath);
-      }
-
-      const moved: NoteRecord = {
-        path: newPath,
-        content: existing.content,
-        updatedAt: Date.now(),
-        status: 'local-only',
-      };
-      await saveNote(moved);
 
       if (pinnedPaths.has(oldPath)) {
         const next = new Set(pinnedPaths);
@@ -931,16 +747,11 @@ export default function App() {
       if (!safeName) return;
 
       const allNotes = await getAllNotes();
-      const folder = getFolderOfPath(path) || DEFAULT_FOLDER;
-      const baseCandidate = `${folder}/${safeName}.md`;
-      let candidate = baseCandidate;
-      let idx = 1;
-      while (
-        candidate !== path &&
-        allNotes.some((n) => n.path === candidate && n.status !== 'deleted')
-      ) {
-        candidate = baseCandidate.replace(/\.md$/, `-${idx++}.md`);
-      }
+      const isCodeRepo = configRef.current?.repoMode === 'code';
+      const folder = getFolderOfPath(path) || (isCodeRepo ? null : DEFAULT_FOLDER);
+      const baseCandidate = folder ? `${folder}/${safeName}.md` : `${safeName}.md`;
+      const occupied = allNotes.filter((n) => n.status !== 'deleted').map((n) => n.path);
+      const candidate = resolveCollisionSafePath(baseCandidate, occupied, path);
       if (candidate !== path) {
         await handleRenameNote(path, candidate, true);
       }
@@ -977,45 +788,33 @@ export default function App() {
   };
 
   const createNoteAtPath = async (rawPath: string, initialContent = '') => {
-    const isCodeRepo = configRef.current?.repoMode === 'code';
-    const cleaned = rawPath.trim().replace(/^\/+|\/+$/g, '');
-    const withFolder =
-      isCodeRepo || cleaned.includes('/') ? cleaned : `${DEFAULT_FOLDER}/${cleaned}`;
-    const withExt =
-      isCodeRepo || /\.(md|markdown|txt)$/i.test(withFolder) ? withFolder : `${withFolder}.md`;
-    let candidate = withExt;
-    let n = 1;
-    while (notes.some((item) => item.path === candidate && item.status !== 'deleted')) {
-      candidate = withExt.replace(/(\.[^.]+)$/, `-${n++}$1`);
-    }
-
-    const newNote: NoteRecord = {
-      path: candidate,
-      content: initialContent,
-      updatedAt: Date.now(),
-      status: 'local-only',
-    };
-    await saveNote(newNote);
+    const repoMode = configRef.current?.repoMode || 'notes';
+    const created = await defaultWorkspaceStore.createNote(getActiveDbNamespace(), rawPath, {
+      initialContent,
+      repoMode,
+    });
+    const candidate = created.path;
     await reloadFromDB(candidate);
-    setActiveFolder(getFolderOfPath(candidate) || DEFAULT_FOLDER);
+    setActiveFolder(getFolderOfPath(candidate) || (repoMode === 'code' ? null : DEFAULT_FOLDER));
     localStorage.setItem(LAST_OPEN_KEY, candidate);
     setMode('write');
     closeMobileDrawer();
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   };
 
-  // Every new note ALWAYS goes into a directory:
-  // explicit folder (from folder row +) -> current note's folder -> activeFolder -> default `one`
+  // Notes mode puts every new note into a directory; code mode allows root-level files when no folder is selected
   const handleCreateNote = async (explicitFolder?: string) => {
     if (activePath) {
       const committed = await flushEditorDraftRef.current?.();
       await finalizeAutoTitleIfNeeded(activePath, committed ?? undefined);
     }
+    const isCodeRepo = configRef.current?.repoMode === 'code';
     const targetFolder =
-      explicitFolder || getFolderOfPath(activePath) || activeFolder || DEFAULT_FOLDER;
+      explicitFolder || getFolderOfPath(activePath) || activeFolder || (isCodeRepo ? null : DEFAULT_FOLDER);
     const tempName = `未命名-${Date.now()}.md`;
-    await createNoteAtPath(`${targetFolder}/${tempName}`, '');
-    showToast(`已在「${targetFolder}」下新建`);
+    const rawPath = targetFolder ? `${targetFolder}/${tempName}` : tempName;
+    await createNoteAtPath(rawPath, '');
+    showToast(targetFolder ? `已在「${targetFolder}」下新建` : '已在根目录新建');
   };
 
   const handleCreateFolder = (folderPath: string) => {
@@ -1093,50 +892,20 @@ export default function App() {
     const cleaned = folderPath.trim().replace(/^\/+|\/+$/g, '');
     if (!cleaned || cleaned === DEFAULT_FOLDER) return;
 
-    const affected = notes.filter(
-      (n) =>
-        n.status !== 'deleted' &&
-        (n.path.startsWith(`${cleaned}/`) || getFolderOfPath(n.path) === cleaned)
+    const { movedCount, relocatedPaths } = await defaultWorkspaceStore.deleteFolder(
+      getActiveDbNamespace(),
+      cleaned,
+      { fallbackFolder: DEFAULT_FOLDER }
     );
 
-    const occupied = new Set(
-      notes
-        .filter((n) => n.status !== 'deleted' && !affected.includes(n))
-        .map((n) => n.path)
-    );
     const nextPinned = new Set(pinnedPaths);
     let nextActivePath = activePath;
-
-    for (const note of affected) {
-      const baseName = note.path.split('/').pop() || note.path;
-      let target = `${DEFAULT_FOLDER}/${baseName}`;
-      let idx = 1;
-      while (occupied.has(target)) {
-        target = `${DEFAULT_FOLDER}/${baseName.replace(/(\.[^.]+)$/, `-${idx++}$1`)}`;
-      }
-      occupied.add(target);
-
-      await saveNote({
-        path: target,
-        content: note.content,
-        updatedAt: Date.now(),
-        status: 'local-only',
-      });
-      if (note.sha) {
-        await saveNote({
-          ...note,
-          status: 'deleted',
-          updatedAt: Date.now(),
-        });
-      } else {
-        await removeNoteRecord(note.path);
-      }
-
-      if (nextPinned.has(note.path)) {
-        nextPinned.delete(note.path);
+    for (const [oldPath, target] of relocatedPaths.entries()) {
+      if (nextPinned.has(oldPath)) {
+        nextPinned.delete(oldPath);
         nextPinned.add(target);
       }
-      if (nextActivePath === note.path) {
+      if (nextActivePath === oldPath) {
         nextActivePath = target;
       }
     }
@@ -1163,13 +932,12 @@ export default function App() {
       pinnedNotes: [...nextPinned],
     });
 
-    if (affected.length > 0) {
+    if (movedCount > 0) {
       setPinnedPaths(nextPinned);
-      localStorage.setItem(PINNED_KEY, JSON.stringify([...nextPinned]));
       await reloadFromDB(nextActivePath);
       if (nextActivePath) localStorage.setItem(LAST_OPEN_KEY, nextActivePath);
       scheduleAutoSync();
-      showToast(`已删除目录「${cleaned}」，${affected.length} 篇笔记已移至「${DEFAULT_FOLDER}」`);
+      showToast(`已删除目录「${cleaned}」，${movedCount} 篇笔记已移至「${DEFAULT_FOLDER}」`);
     } else {
       showToast(`已删除目录「${cleaned}」`);
     }
@@ -1178,24 +946,14 @@ export default function App() {
   const handleChangeContent = async (path: string, content: string) => {
     const existing = notes.find((n) => n.path === path);
     if (!existing) return;
-    const dbLatest = await getNote(path);
-    const latestSha = dbLatest?.sha ?? existing.sha;
-    const baseStatus = dbLatest?.status ?? existing.status;
-    const updated: NoteRecord = {
-      ...existing,
-      sha: latestSha,
+    const updated = await defaultWorkspaceStore.updateNoteContent(
+      getActiveDbNamespace(),
+      path,
       content,
-      updatedAt: Date.now(),
-      syncError: undefined,
-      status:
-        baseStatus === 'conflict'
-          ? 'conflict'
-          : latestSha
-            ? 'dirty'
-            : 'local-only',
-    };
+      existing
+    );
+    if (!updated) return;
     setNotes((prev) => prev.map((n) => (n.path === path ? updated : n)));
-    await saveNote(updated);
     // 编辑模式打字期间仅本地实时保存，退出编辑或切后台时再统一提交，避免边写边传引发自冲突
     if (mode !== 'write') {
       scheduleAutoSync();
@@ -1203,22 +961,15 @@ export default function App() {
   };
 
   const handleDeleteNote = async (path: string) => {
-    const existing = await getNote(path);
-    if (!existing) return;
-    const sourceFolder = getFolderOfPath(path);
+    const { deleted, sourceFolder } = await defaultWorkspaceStore.deleteNote(
+      getActiveDbNamespace(),
+      path
+    );
+    if (!deleted) return;
     let nextFolders = customFolders;
     if (sourceFolder && !customFolders.includes(sourceFolder)) {
       nextFolders = [...customFolders, sourceFolder];
       setCustomFolders(nextFolders);
-    }
-    if (existing.sha) {
-      await saveNote({
-        ...existing,
-        status: 'deleted',
-        updatedAt: Date.now(),
-      });
-    } else {
-      await removeNoteRecord(path);
     }
     const metaPatch: Partial<Omit<WorkspaceMeta, 'version' | 'updatedAt'>> = {};
     if (nextFolders !== customFolders) {
@@ -1255,47 +1006,8 @@ export default function App() {
     path: string,
     strategy: 'keep-local' | 'use-remote' | 'save-both'
   ) => {
-    const note = notes.find((n) => n.path === path);
-    if (!note || note.status !== 'conflict') return;
-
-    if (strategy === 'keep-local') {
-      await saveNote({
-        ...note,
-        sha: note.conflictRemoteSha ?? note.sha,
-        status: 'dirty',
-        conflictRemoteContent: undefined,
-        conflictRemoteSha: undefined,
-        updatedAt: Date.now(),
-      });
-    } else if (strategy === 'use-remote') {
-      await saveNote({
-        ...note,
-        content: note.conflictRemoteContent ?? note.content,
-        sha: note.conflictRemoteSha ?? note.sha,
-        status: 'synced',
-        conflictRemoteContent: undefined,
-        conflictRemoteSha: undefined,
-        updatedAt: Date.now(),
-      });
-    } else {
-      const copyPath = path.replace(/(\.[^.]+)$/, ' (本地副本)$1');
-      await saveNote({
-        path: copyPath,
-        content: note.content,
-        updatedAt: Date.now(),
-        status: 'local-only',
-      });
-      await saveNote({
-        ...note,
-        content: note.conflictRemoteContent ?? note.content,
-        sha: note.conflictRemoteSha ?? note.sha,
-        status: 'synced',
-        conflictRemoteContent: undefined,
-        conflictRemoteSha: undefined,
-        updatedAt: Date.now(),
-      });
-    }
-
+    const resolved = await defaultSyncEngine.resolveConflict(config, path, strategy);
+    if (!resolved) return;
     await reloadFromDB(path);
     if (config) runSync(config, false);
   };
@@ -1304,69 +1016,22 @@ export default function App() {
     path: string,
     action: 'force-push' | 'use-remote' | 'discard-local'
   ) => {
-    const note = notes.find((n) => n.path === path);
-    if (!note) return;
-
-    if (action === 'discard-local') {
-      await removeNoteRecord(path);
-      await reloadFromDB(null);
-      showToast('已清除本地卡死记录');
-      if (config && navigator.onLine) void runSync(config, false);
-      return;
-    }
-
-    if (!config) {
+    if (action !== 'discard-local' && !config) {
       showToast('尚未连接 GitHub');
       return;
     }
-
     try {
-      if (action === 'use-remote') {
-        try {
-          const remote = await fetchFileByPath(config, path);
-          await saveNote({
-            path,
-            content: remote.content,
-            sha: remote.sha,
-            updatedAt: Date.now(),
-            status: 'synced',
-            syncError: undefined,
-            conflictRemoteContent: undefined,
-            conflictRemoteSha: undefined,
-          });
-          showToast('已采用云端版本');
-        } catch (err) {
-          if (err instanceof GitHubError && err.status === 404) {
-            await removeNoteRecord(path);
-            showToast('云端已无此文件，已清理本地记录');
-          } else {
-            throw err;
-          }
-        }
-        await reloadFromDB(path);
-        return;
-      }
-
-      if (action === 'force-push') {
-        let latestSha = note.conflictRemoteSha ?? note.sha;
-        try {
-          const remote = await fetchFileByPath(config, path);
-          latestSha = remote.sha;
-        } catch (err) {
-          if (err instanceof GitHubError && err.status === 404) {
-            latestSha = undefined;
-          }
-        }
-        await saveNote({
-          ...note,
-          sha: latestSha,
-          status: latestSha ? 'dirty' : 'local-only',
-          syncError: undefined,
-          conflictRemoteContent: undefined,
-          conflictRemoteSha: undefined,
-          updatedAt: Date.now(),
-        });
-        await reloadFromDB(path);
+      const res = await defaultSyncEngine.resolveSyncIssue(config, path, action);
+      if (res.outcome === 'noop') return;
+      await reloadFromDB(res.preferredPath);
+      if (res.outcome === 'discarded') {
+        showToast('已清除本地卡死记录');
+        if (res.shouldSync && config && navigator.onLine) void runSync(config, false);
+      } else if (res.outcome === 'used-remote') {
+        showToast('已采用云端版本');
+      } else if (res.outcome === 'deleted-missing-remote') {
+        showToast('云端已无此文件，已清理本地记录');
+      } else if (res.outcome === 'queued-force-push' && config) {
         await runSync(config, false);
       }
     } catch (err) {
@@ -1375,20 +1040,9 @@ export default function App() {
   };
 
   const persistRepos = (nextRepos: GitHubConfig[], nextActiveId: string | null) => {
-    setRepos(nextRepos);
-    setActiveRepoId(nextActiveId);
-    localStorage.setItem(REPOS_KEY, JSON.stringify(nextRepos));
-    if (nextActiveId) {
-      localStorage.setItem(ACTIVE_REPO_KEY, nextActiveId);
-    } else {
-      localStorage.removeItem(ACTIVE_REPO_KEY);
-    }
-    const nextActive = nextRepos.find((r) => r.id === nextActiveId) ?? null;
-    if (nextActive) {
-      localStorage.setItem(CONFIG_KEY, JSON.stringify(nextActive));
-    } else {
-      localStorage.removeItem(CONFIG_KEY);
-    }
+    const savedState = defaultRepoRegistry.saveState(nextRepos, nextActiveId);
+    setRepos(savedState.repos);
+    setActiveRepoId(savedState.activeRepoId);
   };
 
   const handleSelectRepo = async (repoId: string) => {
@@ -1408,20 +1062,15 @@ export default function App() {
   };
 
   const handleSaveRepo = async (nextConfig: GitHubConfig, activate = true) => {
-    const normalized: GitHubConfig = {
-      ...nextConfig,
-      id: nextConfig.id || (repos.length === 0 ? 'default' : `repo_${Date.now().toString(36)}`),
-      branch: nextConfig.branch || 'main',
-      repoMode: nextConfig.repoMode || 'notes',
-    };
-    const exists = repos.some((r) => r.id === normalized.id);
-    const nextRepos = exists
-      ? repos.map((r) => (r.id === normalized.id ? normalized : r))
-      : [...repos, normalized];
-    const nextActiveId = activate ? normalized.id! : activeRepoId || normalized.id!;
-
+    const { state: nextState, saved: normalized } = defaultRepoRegistry.upsertRepo(
+      { repos, activeRepoId },
+      nextConfig,
+      activate
+    );
+    const nextActiveId = nextState.activeRepoId;
     setActiveDbNamespace(nextActiveId);
-    persistRepos(nextRepos, nextActiveId);
+    setRepos(nextState.repos);
+    setActiveRepoId(nextActiveId);
 
     if (nextActiveId === normalized.id) {
       const existingNotes = await getAllNotes(normalized.id);
@@ -1442,12 +1091,13 @@ export default function App() {
   };
 
   const handleDeleteRepo = async (repoId: string) => {
-    const nextRepos = repos.filter((r) => (r.id || r.repo) !== repoId);
-    const nextActiveId =
-      activeRepoId === repoId ? (nextRepos[0]?.id ?? null) : activeRepoId;
     await deleteRepoDatabase(repoId);
+    const nextState = defaultRepoRegistry.removeRepo({ repos, activeRepoId }, repoId);
+    const nextRepos = nextState.repos;
+    const nextActiveId = nextState.activeRepoId;
     setActiveDbNamespace(nextActiveId);
-    persistRepos(nextRepos, nextActiveId);
+    setRepos(nextRepos);
+    setActiveRepoId(nextActiveId);
     setActivePath(null);
     setMode('read');
     await reloadFromDB(null);
@@ -1505,23 +1155,10 @@ export default function App() {
     [activeNote?.content]
   );
 
-  const availableFolders = useMemo(() => {
-    const set = new Set<string>();
-    for (const f of customFolders) {
-      const cleaned = f.trim().replace(/^\/+|\/+$/g, '');
-      if (cleaned) set.add(cleaned);
-    }
-    for (const n of notes) {
-      if (n.status === 'deleted') continue;
-      if (n.path.includes('/')) {
-        const parts = n.path.split('/').slice(0, -1);
-        for (let i = 0; i < parts.length; i++) {
-          set.add(parts.slice(0, i + 1).join('/'));
-        }
-      }
-    }
-    return Array.from(set).sort((x, y) => x.localeCompare(y, 'zh-CN'));
-  }, [customFolders, notes]);
+  const availableFolders = useMemo(
+    () => collectAvailableFolders(notes, customFolders),
+    [customFolders, notes]
+  );
 
   const handleJumpHeading = (id: string) => {
     if (mode === 'write') {

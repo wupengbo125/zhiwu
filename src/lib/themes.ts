@@ -23,6 +23,15 @@ export interface SkinOption {
   themeColorDark: string;
 }
 
+export interface AppearanceStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+export const THEME_MODE_STORAGE_KEY = 'zhiwu_theme_mode_v2';
+export const SKIN_STORAGE_KEY = 'zhiwu_skin_v2';
+export const TYPOGRAPHY_STORAGE_KEY = 'zhiwu_typo_v1';
+
 export const MODE_OPTIONS: { key: ThemeMode; label: string }[] = [
   { key: 'system', label: '跟随系统' },
   { key: 'light', label: '白天' },
@@ -129,11 +138,128 @@ export const DEFAULT_TYPOGRAPHY: TypographyPrefs = {
   contentWidth: 'comfort',
 };
 
-export function resolveThemeMode(mode: ThemeMode): ResolvedMode {
+function getDefaultStorage(): AppearanceStorage | null {
+  return typeof localStorage !== 'undefined' ? localStorage : null;
+}
+
+export function resolveThemeMode(mode: ThemeMode, systemDark?: boolean): ResolvedMode {
   if (mode === 'light' || mode === 'dark') return mode;
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  if (typeof systemDark === 'boolean') return systemDark ? 'dark' : 'light';
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  return 'light';
 }
 
 export function getSkinOption(key: string): SkinOption {
   return SKIN_OPTIONS.find((s) => s.key === key) || SKIN_OPTIONS[0];
+}
+
+export function getSkinThemeColor(skin: SkinKey, resolvedMode: ResolvedMode): string {
+  const opt = getSkinOption(skin);
+  return resolvedMode === 'dark' ? opt.themeColorDark : opt.themeColorLight;
+}
+
+/** Single-source map injected into index.html at build time for iOS PWA cold-boot status bar sync. */
+export function buildBootThemeColorMap(): Record<SkinKey, [string, string]> {
+  const map = {} as Record<SkinKey, [string, string]>;
+  for (const s of SKIN_OPTIONS) {
+    map[s.key] = [s.themeColorLight, s.themeColorDark];
+  }
+  return map;
+}
+
+export function loadThemeMode(storage: AppearanceStorage | null = getDefaultStorage()): ThemeMode {
+  const saved = storage?.getItem(THEME_MODE_STORAGE_KEY);
+  if (saved === 'system' || saved === 'light' || saved === 'dark') return saved;
+  return 'system';
+}
+
+export function saveThemeMode(
+  mode: ThemeMode,
+  storage: AppearanceStorage | null = getDefaultStorage()
+): void {
+  storage?.setItem(THEME_MODE_STORAGE_KEY, mode);
+}
+
+export function loadSkin(storage: AppearanceStorage | null = getDefaultStorage()): SkinKey {
+  const saved = storage?.getItem(SKIN_STORAGE_KEY);
+  return getSkinOption(saved || 'cinnabar').key;
+}
+
+export function saveSkin(
+  skin: SkinKey,
+  storage: AppearanceStorage | null = getDefaultStorage()
+): void {
+  storage?.setItem(SKIN_STORAGE_KEY, skin);
+}
+
+export function loadTypography(
+  storage: AppearanceStorage | null = getDefaultStorage()
+): TypographyPrefs {
+  try {
+    const raw = storage?.getItem(TYPOGRAPHY_STORAGE_KEY);
+    if (!raw) return DEFAULT_TYPOGRAPHY;
+    return { ...DEFAULT_TYPOGRAPHY, ...JSON.parse(raw) };
+  } catch {
+    return DEFAULT_TYPOGRAPHY;
+  }
+}
+
+export function saveTypography(
+  prefs: TypographyPrefs,
+  storage: AppearanceStorage | null = getDefaultStorage()
+): void {
+  storage?.setItem(TYPOGRAPHY_STORAGE_KEY, JSON.stringify(prefs));
+}
+
+export function applyAppearanceToDom(nextMode: ThemeMode, nextSkin: SkinKey): void {
+  if (typeof document === 'undefined') return;
+  const resolved = resolveThemeMode(nextMode);
+  const root = document.documentElement;
+  root.setAttribute('data-mode', resolved);
+  root.setAttribute('data-skin', nextSkin);
+  document.body.setAttribute('data-mode', resolved);
+  document.body.removeAttribute('data-skin');
+  if (resolved === 'dark') root.classList.add('dark');
+  else root.classList.remove('dark');
+
+  const color = getSkinThemeColor(nextSkin, resolved);
+  root.style.backgroundColor = color;
+  document.body.style.backgroundColor = color;
+
+  // Replace meta[name="theme-color"] so iOS standalone PWA repaints the status bar immediately
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.remove());
+  const meta = document.createElement('meta');
+  meta.setAttribute('name', 'theme-color');
+  meta.setAttribute('content', color);
+  document.head.appendChild(meta);
+}
+
+export function subscribeSystemAppearance(onApply: () => void): () => void {
+  if (typeof window === 'undefined' || typeof document === 'undefined' || !window.matchMedia) {
+    return () => {};
+  }
+  const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  const onVisibility = () => {
+    if (document.visibilityState === 'visible') onApply();
+  };
+  if (typeof mq.addEventListener === 'function') {
+    mq.addEventListener('change', onApply);
+  } else if (typeof mq.addListener === 'function') {
+    mq.addListener(onApply);
+  }
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('pageshow', onApply);
+  window.addEventListener('focus', onApply);
+  return () => {
+    if (typeof mq.removeEventListener === 'function') {
+      mq.removeEventListener('change', onApply);
+    } else if (typeof mq.removeListener === 'function') {
+      mq.removeListener(onApply);
+    }
+    document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('pageshow', onApply);
+    window.removeEventListener('focus', onApply);
+  };
 }

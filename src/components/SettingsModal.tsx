@@ -22,7 +22,7 @@ import {
   type TypographyPrefs,
 } from '../lib/themes';
 import { SPIRIT_OPTIONS, type SpiritKey } from '../lib/spirits';
-import { testGitHubConnection } from '../lib/github';
+import { defaultRepoRegistry, normalizeRepoInput } from '../lib/repos';
 import { SpiritSprite } from './SpiritPet';
 
 export interface SettingsContentProps {
@@ -47,14 +47,6 @@ export interface SettingsContentProps {
   onOverwriteRepoLocal: (repoId: string) => Promise<void>;
   onClearCache: () => Promise<void>;
   onAfterAction?: () => void;
-}
-
-function cleanRepoInput(raw: string): string {
-  return raw
-    .trim()
-    .replace(/^https?:\/\/github\.com\//, '')
-    .replace(/\.git$/, '')
-    .replace(/^\/+|\/+$/g, '');
 }
 
 interface RepoCardEditorProps {
@@ -93,21 +85,21 @@ const RepoAccordionCard: React.FC<RepoCardEditorProps> = ({
   const [overwriting, setOverwriting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const cleanedForDisplay = cleanRepoInput(repo);
+  const cleanedForDisplay = normalizeRepoInput(repo);
   const repoShortName = cleanedForDisplay.includes('/') ? cleanedForDisplay.split('/').pop() : '';
   const displayName =
     label.trim() || repoShortName || (isNew ? '新 GitHub 仓库' : '未命名仓库');
 
   const handleTest = async () => {
     setFeedback(null);
-    const cleaned = cleanRepoInput(repo);
+    const cleaned = normalizeRepoInput(repo);
     if (!cleaned || !token.trim()) {
       setFeedback({ type: 'err', text: '请先填好仓库名和 GitHub Token' });
       return;
     }
     setTesting(true);
     try {
-      const info = await testGitHubConnection({
+      const info = await defaultRepoRegistry.verifyConnection({
         repo: cleaned,
         branch: branch.trim() || 'main',
         token: token.trim(),
@@ -130,7 +122,7 @@ const RepoAccordionCard: React.FC<RepoCardEditorProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
-    const cleaned = cleanRepoInput(repo);
+    const cleaned = normalizeRepoInput(repo);
     if (!cleaned || !token.trim()) {
       setFeedback({ type: 'err', text: '仓库名和 Token 不能为空' });
       return;
@@ -138,14 +130,14 @@ const RepoAccordionCard: React.FC<RepoCardEditorProps> = ({
     setSaving(true);
     try {
       const nextCfg: GitHubConfig = {
-        id: initial.id || `repo_${Date.now().toString(36)}`,
+        id: initial.id,
         label: label.trim() || undefined,
         repo: cleaned,
         branch: branch.trim() || 'main',
         token: token.trim(),
         repoMode,
       };
-      await testGitHubConnection(nextCfg);
+      await defaultRepoRegistry.verifyConnection(nextCfg);
       await onSave(nextCfg, true);
       setFeedback({ type: 'ok', text: '已保存并完成同步' });
     } catch (err) {
@@ -195,7 +187,7 @@ const RepoAccordionCard: React.FC<RepoCardEditorProps> = ({
               </span>
             </div>
             <div className="text-[11.5px] text-paper-muted truncate mt-0.5">
-              {cleanRepoInput(repo) || '点击填写仓库信息'}
+              {normalizeRepoInput(repo) || '点击填写仓库信息'}
               {branch.trim() ? ` · ${branch.trim()}` : ''}
             </div>
           </div>

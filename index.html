@@ -26,17 +26,7 @@
           var sys = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
           var dark = m === 'dark' || (m !== 'light' && sys);
           var mode = dark ? 'dark' : 'light';
-          var map = {
-            cinnabar: ['#FFFFFF', '#0E0F12'],
-            mist: ['#F8FAFC', '#0E0F12'],
-            cyber: ['#F6FAFA', '#090D12'],
-            moss: ['#F6F8F6', '#0A0E0C'],
-            mauve: ['#F8F6F8', '#0D0B0E'],
-            sakura: ['#FBF6F8', '#110D13'],
-            celestial: ['#F4F8FC', '#0A1017'],
-            aurora: ['#F5F7FC', '#0B0F17'],
-            amethyst: ['#F7F5FA', '#0F0D15'],
-          };
+          var map = __ZHIWU_SKIN_COLOR_MAP__;
           var pair = map[sk] || map.cinnabar;
           var bg = dark ? pair[1] : pair[0];
           r.setAttribute('data-mode', mode);
