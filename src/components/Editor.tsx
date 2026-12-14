@@ -139,7 +139,9 @@ export const Editor: React.FC<EditorProps> = ({
   const [actionSheetOpen, setActionSheetOpen] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [draftWordCount, setDraftWordCount] = useState(0);
+  const [draftRevision, setDraftRevision] = useState(0);
   const [splitPreviewContent, setSplitPreviewContent] = useState<string | null>(null);
+  const lastLoadedContentRef = useRef<string | null>(null);
 
   // Track mobile breakpoint & exact visualViewport box for single-scroll keyboard-safe write mode
   const [isMobile, setIsMobile] = useState(() =>
@@ -296,8 +298,36 @@ export const Editor: React.FC<EditorProps> = ({
     setSplitPreviewContent(null);
   }, [note?.path]);
 
+  const syncDomFromContent = useCallback(
+    (content: string, codeMode: boolean) => {
+      const { title, body } = codeMode ? { title: '', body: content } : splitTitleAndBody(content);
+      draftTitleRef.current = title;
+      draftBodyRef.current = body;
+      lastLoadedContentRef.current = content;
+      dirtyRef.current = false;
+      setDraftWordCount(content.replace(/\s+/g, '').length);
+      setDraftRevision((r) => r + 1);
+      if (titleInputRef.current) {
+        titleInputRef.current.value = title;
+      }
+      if (textareaRef.current) {
+        textareaRef.current.value = body;
+      }
+      if (mode === 'split') {
+        setSplitPreviewContent(content);
+      }
+    },
+    [mode]
+  );
+
   useEffect(() => {
-    if (!note || !isEditing) return;
+    if (!note) {
+      dirtyRef.current = false;
+      activeNotePathRef.current = null;
+      lastLoadedContentRef.current = null;
+      return;
+    }
+    if (!isEditing) return;
     const { title, body } = isCode
       ? { title: '', body: note.content }
       : splitTitleAndBody(note.content);
@@ -305,8 +335,10 @@ export const Editor: React.FC<EditorProps> = ({
     activeNotePathRef.current = note.path;
     draftTitleRef.current = title;
     draftBodyRef.current = body;
+    lastLoadedContentRef.current = note.content;
     dirtyRef.current = false;
     setDraftWordCount(note.content.replace(/\s+/g, '').length);
+    setDraftRevision((r) => r + 1);
 
     if (titleInputRef.current) {
       titleInputRef.current.value = title;
@@ -356,6 +388,15 @@ export const Editor: React.FC<EditorProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [note?.path, isEditing, isCode]);
 
+  // When external updates (e.g. "use-remote" or background refresh) replace note.content
+  // while there are no unsaved local keystrokes, refresh uncontrolled inputs immediately.
+  useEffect(() => {
+    if (!note || !isEditing) return;
+    if (dirtyRef.current) return;
+    if (lastLoadedContentRef.current === note.content) return;
+    syncDomFromContent(note.content, isCode);
+  }, [note?.content, note?.path, isEditing, isCode, syncDomFromContent]);
+
   const getCurrentDraftFullContent = useCallback((): string => {
     const title = titleInputRef.current ? titleInputRef.current.value : draftTitleRef.current;
     const body = textareaRef.current ? textareaRef.current.value : draftBodyRef.current;
@@ -370,6 +411,7 @@ export const Editor: React.FC<EditorProps> = ({
     if (!path || !dirtyRef.current) return null;
     const fullContent = getCurrentDraftFullContent();
     dirtyRef.current = false;
+    lastLoadedContentRef.current = fullContent;
     await onChangeContent(path, fullContent);
     return fullContent;
   }, [getCurrentDraftFullContent, note?.path, onChangeContent]);
@@ -386,6 +428,7 @@ export const Editor: React.FC<EditorProps> = ({
     dirtyRef.current = true;
     const full = getCurrentDraftFullContent();
     setDraftWordCount(full.replace(/\s+/g, '').length);
+    setDraftRevision((r) => r + 1);
     if (mode === 'split') {
       if (splitDebounceRef.current) window.clearTimeout(splitDebounceRef.current);
       splitDebounceRef.current = window.setTimeout(() => {
@@ -436,7 +479,7 @@ export const Editor: React.FC<EditorProps> = ({
     if (mode !== 'write' || !activeFindQuery) return [];
     const currentText = textareaRef.current?.value ?? previewSourceContent;
     return findTextMatches(currentText, activeFindQuery);
-  }, [mode, activeFindQuery, previewSourceContent, draftWordCount]);
+  }, [mode, activeFindQuery, previewSourceContent, draftRevision]);
 
   const totalFindMatches =
     mode === 'write'
@@ -634,7 +677,11 @@ export const Editor: React.FC<EditorProps> = ({
     if (target.tagName === 'INPUT' && target.classList.contains('zhiwu-task-checkbox')) {
       const idx = Number(target.getAttribute('data-task-index'));
       if (!Number.isNaN(idx)) {
-        const updated = toggleMarkdownTask(note.content, idx);
+        const baseContent = mode === 'split' ? getCurrentDraftFullContent() : note.content;
+        const updated = toggleMarkdownTask(baseContent, idx);
+        if (mode === 'split') {
+          syncDomFromContent(updated, isCode);
+        }
         await onChangeContent(note.path, updated);
       }
       return;
@@ -1193,7 +1240,10 @@ export const Editor: React.FC<EditorProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => onResolveSyncIssue(note.path, 'use-remote')}
+              onClick={() => {
+                dirtyRef.current = false;
+                onResolveSyncIssue(note.path, 'use-remote');
+              }}
               className="btn-ghost px-2.5 py-1 font-medium"
             >
               采用云端
@@ -1223,7 +1273,10 @@ export const Editor: React.FC<EditorProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => onResolveConflict(note.path, 'use-remote')}
+              onClick={() => {
+                dirtyRef.current = false;
+                onResolveConflict(note.path, 'use-remote');
+              }}
               className="btn-ghost px-2.5 py-1 font-medium"
             >
               采用云端

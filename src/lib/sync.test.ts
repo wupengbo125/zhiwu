@@ -410,4 +410,96 @@ describe('SyncEngine', () => {
     expect(fixed?.sha).toBeUndefined();
     expect(fixed?.syncError).toBeUndefined();
   });
+
+  it('never resurrects a note deleted in-flight during putFile and never deletes a note edited in-flight', async () => {
+    const store = createMemoryStore();
+    const { remote, hooks } = createMockRemote({
+      'one/push-del.md': { content: 'v0', sha: 'sha-v0' },
+    });
+
+    await store.saveNote(
+      { path: 'one/push-del.md', content: 'v1', sha: 'sha-v0', updatedAt: 100, status: 'dirty' },
+      'repo-a'
+    );
+    await store.saveNote(
+      { path: 'one/remote-gone.md', content: 'old', sha: 'sha-old', updatedAt: 100, status: 'synced' },
+      'repo-a'
+    );
+
+    hooks.onPut = async (path) => {
+      if (path === 'one/push-del.md') {
+        // User deletes the note while putFile is in flight
+        await store.saveNote(
+          { path: 'one/push-del.md', content: '', sha: 'sha-v0', updatedAt: 200, status: 'deleted' },
+          'repo-a'
+        );
+        // User also edits a remotely-deleted note before Step 3 runs
+        await store.saveNote(
+          { path: 'one/remote-gone.md', content: 'fresh local edit', sha: 'sha-old', updatedAt: 200, status: 'dirty' },
+          'repo-a'
+        );
+      }
+    };
+
+    const engine = createSyncEngine({ store, remote, now: () => 500 });
+    await engine.sync(repoA);
+
+    const delNote = await store.getNote('one/push-del.md', 'repo-a');
+    expect(delNote?.status).toBe('deleted');
+    expect(delNote?.sha).not.toBe('sha-v0');
+
+    const editedNote = await store.getNote('one/remote-gone.md', 'repo-a');
+    expect(editedNote?.status).toBe('dirty');
+    expect(editedNote?.content).toBe('fresh local edit');
+  });
+
+  it('keeps local dirty .zhiwu.json when Step 1b push fails and avoids overwriting existing conflict copies', async () => {
+    const store = createMemoryStore();
+    const remoteMeta = normalizeWorkspaceMeta({ folderOrder: ['cloud-dir'], updatedAt: 100 });
+    const { remote, hooks } = createMockRemote({
+      [WORKSPACE_META_PATH]: { content: JSON.stringify(remoteMeta), sha: 'meta-cloud-sha' },
+    });
+
+    await store.saveWorkspaceMetaRecord(
+      {
+        meta: normalizeWorkspaceMeta({ folderOrder: ['local-dir'], updatedAt: 200 }),
+        sha: 'meta-old-sha',
+        dirty: true,
+      },
+      'repo-a'
+    );
+
+    hooks.onPut = async (path) => {
+      if (path === WORKSPACE_META_PATH) throw new GitHubError(500, 'Network fail');
+    };
+
+    const engine = createSyncEngine({ store, remote, now: () => 300 });
+    await engine.sync(repoA);
+
+    const metaAfter = await store.getWorkspaceMetaRecord('repo-a');
+    expect(metaAfter?.dirty).toBe(true);
+    expect(metaAfter?.meta.folderOrder).toEqual(['local-dir']);
+
+    // Existing copy must not be overwritten on repeated save-both
+    await store.saveNote(
+      { path: 'one/doc (本地副本).md', content: 'first-copy', updatedAt: 100, status: 'local-only' },
+      'repo-a'
+    );
+    await store.saveNote(
+      {
+        path: 'one/doc.md',
+        content: 'second-local',
+        sha: 's1',
+        updatedAt: 200,
+        status: 'conflict',
+        conflictRemoteContent: 'cloud-doc',
+        conflictRemoteSha: 's2',
+      },
+      'repo-a'
+    );
+
+    await engine.resolveConflict(repoA, 'one/doc.md', 'save-both');
+    expect((await store.getNote('one/doc (本地副本).md', 'repo-a'))?.content).toBe('first-copy');
+    expect((await store.getNote('one/doc (本地副本)-1.md', 'repo-a'))?.content).toBe('second-local');
+  });
 });

@@ -385,7 +385,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       const isSelectedFolder = activeFolder === node.path;
       const isPinnedFolder = pinnedFolderSet.has(node.path);
       const childCount = node.children?.length ?? 0;
-      const canDeleteFolder = node.path !== 'one';
+      const canDeleteFolder = config?.repoMode === 'code' || node.path !== 'one';
       const folderId = `folder:${node.path}`;
       const childFolderPaths = (node.children ?? [])
         .filter((c) => c.type === 'folder')
@@ -931,7 +931,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <span>下移</span>
             </button>
 
-            {menuFolder.node.path !== 'one' && (
+            {(config?.repoMode === 'code' || menuFolder.node.path !== 'one') && (
               <>
                 <div className="my-1.5 mx-4 h-px bg-paper-border" />
                 <button

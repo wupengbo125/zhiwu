@@ -26,6 +26,7 @@ import {
   type GitHubFileResult,
   type GitHubTreeResponse,
 } from './github';
+import { resolveCollisionSafePath } from './workspace';
 
 const NOTE_EXT = /\.(md|markdown|txt)$/i;
 // 代码仓改为二进制黑名单过滤，默认允许所有无后缀文件与任意文本/代码格式
@@ -357,12 +358,23 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
 
         try {
           const res = await remote.putFile(config, note.path, note.content, note.sha);
-          // 防止上传期间用户继续打字导致旧 SHA 覆盖或丢字：回读最新本地记录并继承新 SHA
+          // 防止上传期间用户继续打字或删除笔记导致旧 SHA 覆盖/丢字/已删复活：回读最新本地记录并继承新 SHA
           const latestLocal = await store.getNote(note.path, namespace);
-          const editedInFlight =
-            latestLocal &&
-            latestLocal.status !== 'deleted' &&
-            latestLocal.updatedAt > note.updatedAt;
+          if (!latestLocal || latestLocal.status === 'deleted') {
+            const tombstone: NoteRecord = {
+              ...(latestLocal ?? note),
+              sha: res.sha,
+              status: 'deleted',
+              syncError: undefined,
+              conflictRemoteContent: undefined,
+              conflictRemoteSha: undefined,
+            };
+            await store.saveNote(tombstone, namespace);
+            localMap.set(note.path, tombstone);
+            summary.pushed++;
+            continue;
+          }
+          const editedInFlight = latestLocal.updatedAt > note.updatedAt;
           const updated: NoteRecord = editedInFlight
             ? {
                 ...latestLocal,
@@ -476,7 +488,7 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
       const remoteMetaBlob = treeRes.tree.find(
         (item) => item.type === 'blob' && item.path === WORKSPACE_META_PATH
       );
-      if (remoteMetaBlob && remoteMetaBlob.sha !== localMetaRecord?.sha) {
+      if (repoMode === 'notes' && !localMetaRecord?.dirty && remoteMetaBlob && remoteMetaBlob.sha !== localMetaRecord?.sha) {
         try {
           const rawContent = await remote.fetchBlob(config, remoteMetaBlob.sha);
           const parsed = normalizeWorkspaceMeta(JSON.parse(rawContent));
@@ -553,6 +565,8 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
       // Step 3: Remove locally-cached synced files that no longer exist on GitHub
       for (const [path, note] of localMap.entries()) {
         if (note.status === 'synced' && !remotePaths.has(path)) {
+          const latestLocal = await store.getNote(path, namespace);
+          if (latestLocal && latestLocal.status !== 'synced') continue;
           await store.removeNoteRecord(path, namespace);
           summary.deleted++;
         }
@@ -654,7 +668,9 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
       return true;
     }
 
-    const copyPath = buildLocalCopyPath(path);
+    const allLocal = await store.getAllNotes(namespace);
+    const occupied = allLocal.filter((n) => n.status !== 'deleted').map((n) => n.path);
+    const copyPath = resolveCollisionSafePath(buildLocalCopyPath(path), occupied);
     await store.saveNote(
       {
         path: copyPath,

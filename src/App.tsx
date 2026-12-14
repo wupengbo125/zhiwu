@@ -719,11 +719,11 @@ export default function App() {
   );
 
   const handleRenameNote = useCallback(
-    async (oldPath: string, newPath: string, silent = false) => {
+    async (oldPath: string, newPath: string, silent = false): Promise<boolean> => {
       const res = await defaultWorkspaceStore.renameNote(getActiveDbNamespace(), oldPath, newPath);
       if (!res.ok) {
         if (res.reason === 'duplicate' && !silent) showToast('已存在同名笔记，请换个名字');
-        return;
+        return false;
       }
 
       if (pinnedPaths.has(oldPath)) {
@@ -740,6 +740,7 @@ export default function App() {
       );
       localStorage.setItem(LAST_OPEN_KEY, newPath);
       scheduleAutoSync();
+      return true;
     },
     [pinnedPaths, persistWorkspaceMeta, reloadFromDB, scheduleAutoSync, showToast]
   );
@@ -804,6 +805,10 @@ export default function App() {
   };
 
   const createNoteAtPath = async (rawPath: string, initialContent = '') => {
+    if (activePath) {
+      const committed = await flushEditorDraftRef.current?.();
+      await finalizeAutoTitleIfNeeded(activePath, committed ?? undefined);
+    }
     const repoMode = configRef.current?.repoMode || 'notes';
     const created = await defaultWorkspaceStore.createNote(getActiveDbNamespace(), rawPath, {
       initialContent,
@@ -904,18 +909,24 @@ export default function App() {
       await persistWorkspaceMeta({ emptyFolders: nextFolders });
     }
 
-    await handleRenameNote(oldPath, nextPath);
-    showToast(`已移动到「${cleanedFolder}」`);
+    const ok = await handleRenameNote(oldPath, nextPath);
+    if (ok) showToast(`已移动到「${cleanedFolder}」`);
   };
 
   const handleDeleteFolder = async (folderPath: string) => {
     const cleaned = folderPath.trim().replace(/^\/+|\/+$/g, '');
-    if (!cleaned || cleaned === DEFAULT_FOLDER) return;
+    const isCodeRepo = configRef.current?.repoMode === 'code';
+    if (!cleaned || (!isCodeRepo && cleaned === DEFAULT_FOLDER)) return;
 
+    if (activePath && (activePath.startsWith(`${cleaned}/`) || getFolderOfPath(activePath) === cleaned)) {
+      await flushEditorDraftRef.current?.();
+    }
+
+    const fallbackFolder = isCodeRepo ? null : DEFAULT_FOLDER;
     const { movedCount, relocatedPaths } = await defaultWorkspaceStore.deleteFolder(
       getActiveDbNamespace(),
       cleaned,
-      { fallbackFolder: DEFAULT_FOLDER }
+      { fallbackFolder }
     );
 
     const nextPinned = new Set(pinnedPaths);
@@ -943,7 +954,7 @@ export default function App() {
     setFolderOrder(nextFolderOrder);
     setPinnedFolders(nextPinnedFolders);
     if (activeFolder && (activeFolder === cleaned || activeFolder.startsWith(`${cleaned}/`))) {
-      setActiveFolder(DEFAULT_FOLDER);
+      setActiveFolder(fallbackFolder);
     }
     await persistWorkspaceMeta({
       emptyFolders: nextCustomFolders,
@@ -957,14 +968,18 @@ export default function App() {
       await reloadFromDB(nextActivePath);
       if (nextActivePath) localStorage.setItem(LAST_OPEN_KEY, nextActivePath);
       scheduleAutoSync();
-      showToast(`已删除目录「${cleaned}」，${movedCount} 篇笔记已移至「${DEFAULT_FOLDER}」`);
+      showToast(
+        fallbackFolder
+          ? `已删除目录「${cleaned}」，${movedCount} 篇笔记已移至「${fallbackFolder}」`
+          : `已删除目录「${cleaned}」，${movedCount} 个文件已移至根目录`
+      );
     } else {
       showToast(`已删除目录「${cleaned}」`);
     }
   };
 
   const handleChangeContent = async (path: string, content: string) => {
-    const existing = notes.find((n) => n.path === path);
+    const existing = notes.find((n) => n.path === path && n.status !== 'deleted');
     if (!existing) return;
     const updated = await defaultWorkspaceStore.updateNoteContent(
       getActiveDbNamespace(),
@@ -1344,7 +1359,7 @@ export default function App() {
         flushDraftRef={flushEditorDraftRef}
         availableFolders={availableFolders}
         onCreateNote={() => handleCreateNote()}
-        onRenameNote={handleRenameNote}
+        onRenameNote={async (oldPath, newPath) => { await handleRenameNote(oldPath, newPath); }}
         onMoveNote={handleMoveNote}
         onDeleteNote={handleDeleteNote}
         onResolveConflict={handleResolveConflict}
@@ -1380,7 +1395,12 @@ export default function App() {
           notes={notes}
           pinnedPaths={pinnedPaths}
           onSelectNote={handleSelectNote}
-          onCreateNoteWithName={(name) => createNoteAtPath(`${DEFAULT_FOLDER}/${name}`, `# ${name}\n\n`)}
+          onCreateNoteWithName={(name) => {
+            const isCodeRepo = configRef.current?.repoMode === 'code';
+            return isCodeRepo
+              ? createNoteAtPath(name, '')
+              : createNoteAtPath(`${DEFAULT_FOLDER}/${name}`, `# ${name}\n\n`);
+          }}
           onClose={() => setPaletteOpen(false)}
         />
       )}

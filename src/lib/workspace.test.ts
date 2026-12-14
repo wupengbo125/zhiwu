@@ -116,4 +116,17 @@ describe('WorkspaceStore', () => {
     expect(tree.map((n) => n.path)).toEqual(['gamma', 'beta', 'alpha', 'empty']);
     expect(collectAvailableFolders(notes, ['empty'])).toEqual(['alpha', 'beta', 'empty', 'gamma']);
   });
+
+  it('refuses to resurrect a deleted tombstone in updateNoteContent', async () => {
+    const store = createMemoryStore();
+    const ws = createWorkspaceStore({ store, now: () => 100 });
+    await store.saveNote(
+      { path: 'one/gone.md', content: '', sha: 'sha-1', updatedAt: 50, status: 'deleted' },
+      'repo-a'
+    );
+
+    const res = await ws.updateNoteContent('repo-a', 'one/gone.md', 'zombie text');
+    expect(res).toBeNull();
+    expect((await store.getNote('one/gone.md', 'repo-a'))?.status).toBe('deleted');
+  });
 });

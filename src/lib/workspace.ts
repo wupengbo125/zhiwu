@@ -319,6 +319,7 @@ export function createWorkspaceStore(options: WorkspaceStoreOptions = {}): Works
 
     const latestSha = dbLatest?.sha ?? base.sha;
     const baseStatus = dbLatest?.status ?? base.status;
+    if (baseStatus === 'deleted') return null;
     const updated: NoteRecord = {
       ...base,
       sha: latestSha,
