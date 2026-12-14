@@ -497,8 +497,27 @@ export default function App() {
 
     if (themeMode === 'system' && window.matchMedia) {
       const mq = window.matchMedia('(prefers-color-scheme: dark)');
-      mq.addEventListener('change', apply);
-      return () => mq.removeEventListener('change', apply);
+      const onVisibility = () => {
+        if (document.visibilityState === 'visible') apply();
+      };
+      if (typeof mq.addEventListener === 'function') {
+        mq.addEventListener('change', apply);
+      } else if (typeof mq.addListener === 'function') {
+        mq.addListener(apply);
+      }
+      document.addEventListener('visibilitychange', onVisibility);
+      window.addEventListener('pageshow', apply);
+      window.addEventListener('focus', apply);
+      return () => {
+        if (typeof mq.removeEventListener === 'function') {
+          mq.removeEventListener('change', apply);
+        } else if (typeof mq.removeListener === 'function') {
+          mq.removeListener(apply);
+        }
+        document.removeEventListener('visibilitychange', onVisibility);
+        window.removeEventListener('pageshow', apply);
+        window.removeEventListener('focus', apply);
+      };
     }
   }, [themeMode, skin]);
 
@@ -1422,6 +1441,16 @@ export default function App() {
       onTouchEnd={handleRootTouchEnd}
       onTouchCancel={handleRootTouchEnd}
     >
+      {/* 移动端顶部安全区实色顶帽：保证阅读/写作态与滚动时状态栏底色始终同步 */}
+      <div
+        aria-hidden="true"
+        className="md:hidden fixed top-0 left-0 right-0 z-[35] pointer-events-none"
+        style={{
+          height: 'env(safe-area-inset-top, 0px)',
+          backgroundColor: 'var(--paper-bg-solid)',
+        }}
+      />
+
       {/* ====================================================================
           DESKTOP SIDEBAR
           ==================================================================== */}
