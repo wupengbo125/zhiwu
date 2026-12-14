@@ -230,6 +230,10 @@ export default function App() {
     [-drawerWidth, 0],
     ['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0.30)']
   );
+  // 抽屉完全关闭时置为 display: none，避免常驻全屏 fixed inset-0 遮罩层劫持 iOS 26/27 顶栏采样
+  const drawerDisplay = useTransform(drawerX, (x) =>
+    x <= -drawerWidth + 0.5 ? 'none' : 'block'
+  );
 
   useEffect(() => {
     const onResize = () => {
@@ -1517,7 +1521,7 @@ export default function App() {
           MOBILE LEFT SLIDE-OUT DIRECTORY DRAWER (移动端单实例常驻挂载 + Framer Motion 1:1 物理跟手弹簧)
           ==================================================================== */}
       {isMobile && <motion.div
-        style={{ backgroundColor: drawerBackdropBg }}
+        style={{ display: drawerDisplay, backgroundColor: drawerBackdropBg }}
         className={`fixed inset-0 z-40 md:hidden overflow-hidden touch-pan-y ${
           mobileDrawerOpen ? 'pointer-events-auto' : 'pointer-events-none'
         }`}
