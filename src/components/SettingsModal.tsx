@@ -210,10 +210,10 @@ const RepoAccordionCard: React.FC<RepoCardEditorProps> = ({
             <button
               type="button"
               onClick={() => setRepoMode('notes')}
-              className={`min-h-[34px] py-1 rounded-full text-xs flex items-center justify-center gap-1.5 transition-all ${
+              className={`min-h-[34px] py-1 rounded-full text-xs flex items-center justify-center gap-1.5 border-[0.5px] transition-colors ${
                 repoMode === 'notes'
-                  ? 'bg-paper-surface text-paper-ink font-semibold border-[0.5px] border-paper-border'
-                  : 'text-paper-muted hover:text-paper-ink font-medium'
+                  ? 'bg-paper-surface text-paper-ink font-semibold border-paper-border'
+                  : 'border-transparent text-paper-muted hover:text-paper-ink font-medium'
               }`}
             >
               <FileText className="w-3.5 h-3.5" />
@@ -222,10 +222,10 @@ const RepoAccordionCard: React.FC<RepoCardEditorProps> = ({
             <button
               type="button"
               onClick={() => setRepoMode('code')}
-              className={`min-h-[34px] py-1 rounded-full text-xs flex items-center justify-center gap-1.5 transition-all ${
+              className={`min-h-[34px] py-1 rounded-full text-xs flex items-center justify-center gap-1.5 border-[0.5px] transition-colors ${
                 repoMode === 'code'
-                  ? 'bg-paper-surface text-paper-ink font-semibold border-[0.5px] border-paper-border'
-                  : 'text-paper-muted hover:text-paper-ink font-medium'
+                  ? 'bg-paper-surface text-paper-ink font-semibold border-paper-border'
+                  : 'border-transparent text-paper-muted hover:text-paper-ink font-medium'
               }`}
             >
               <Code2 className="w-3.5 h-3.5" />
@@ -439,10 +439,10 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
         <button
           type="button"
           onClick={() => setSection('appearance')}
-          className={`min-h-[38px] py-1.5 rounded-full text-[13px] transition-all ${
+          className={`min-h-[38px] py-1.5 rounded-full text-[13px] border-[0.5px] transition-colors ${
             section === 'appearance'
-              ? 'bg-paper-surface text-paper-ink font-semibold border-[0.5px] border-paper-border'
-              : 'text-paper-muted hover:text-paper-ink font-medium'
+              ? 'bg-paper-surface text-paper-ink font-semibold border-paper-border'
+              : 'border-transparent text-paper-muted hover:text-paper-ink font-medium'
           }`}
         >
           配置
@@ -450,10 +450,10 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
         <button
           type="button"
           onClick={() => setSection('sync')}
-          className={`min-h-[38px] py-1.5 rounded-full text-[13px] transition-all ${
+          className={`min-h-[38px] py-1.5 rounded-full text-[13px] border-[0.5px] transition-colors ${
             section === 'sync'
-              ? 'bg-paper-surface text-paper-ink font-semibold border-[0.5px] border-paper-border'
-              : 'text-paper-muted hover:text-paper-ink font-medium'
+              ? 'bg-paper-surface text-paper-ink font-semibold border-paper-border'
+              : 'border-transparent text-paper-muted hover:text-paper-ink font-medium'
           }`}
         >
           GitHub 仓库
@@ -664,10 +664,10 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
                         key={f}
                         type="button"
                         onClick={() => onChangeTypography({ ...typography, fontFamily: f })}
-                        className={`py-1.5 rounded-full text-xs transition ${
+                        className={`py-1.5 rounded-full text-xs border-[0.5px] transition-colors ${
                           typography.fontFamily === f
-                            ? 'bg-paper-surface text-paper-ink font-semibold border-[0.5px] border-paper-border'
-                            : 'text-paper-muted'
+                            ? 'bg-paper-surface text-paper-ink font-semibold border-paper-border'
+                            : 'border-transparent text-paper-muted'
                         }`}
                       >
                         {f === 'sans' ? '无衬线' : '书卷衬线'}
@@ -680,10 +680,10 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
                         key={w}
                         type="button"
                         onClick={() => onChangeTypography({ ...typography, contentWidth: w })}
-                        className={`py-1.5 rounded-full text-xs transition ${
+                        className={`py-1.5 rounded-full text-xs border-[0.5px] transition-colors ${
                           typography.contentWidth === w
-                            ? 'bg-paper-surface text-paper-ink font-semibold border-[0.5px] border-paper-border'
-                            : 'text-paper-muted'
+                            ? 'bg-paper-surface text-paper-ink font-semibold border-paper-border'
+                            : 'border-transparent text-paper-muted'
                         }`}
                       >
                         {w === 'comfort' ? '舒适栏宽' : '宽屏铺满'}
@@ -703,10 +703,10 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
                       key={key}
                       type="button"
                       onClick={() => onChangeTypography({ ...typography, fontSize: key })}
-                      className={`py-1.5 rounded-full text-xs transition ${
+                      className={`py-1.5 rounded-full text-xs border-[0.5px] transition-colors ${
                         typography.fontSize === key
-                          ? 'bg-paper-surface text-paper-ink font-semibold border-[0.5px] border-paper-border'
-                          : 'text-paper-muted'
+                          ? 'bg-paper-surface text-paper-ink font-semibold border-paper-border'
+                          : 'border-transparent text-paper-muted'
                       }`}
                     >
                       {label}

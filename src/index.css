@@ -307,12 +307,22 @@ body {
   }
 }
 
+button,
+[role="button"] {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
 @media (hover: none), (pointer: coarse) {
   button:focus,
   button:focus-visible,
   a:focus,
-  a:focus-visible {
+  a:focus-visible,
+  [role="button"]:focus,
+  [role="button"]:focus-visible {
     outline: none;
+    box-shadow: none;
   }
 }
 

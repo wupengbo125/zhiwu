@@ -597,10 +597,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               setTab('all');
               setOpenSwipeId(null);
             }}
-            className={`py-1.5 rounded-full text-[12.5px] transition-all ${
+            className={`py-1.5 rounded-full text-[12.5px] border-[0.5px] transition-colors ${
               tab === 'all'
-                ? 'bg-paper-surface text-paper-ink font-semibold border-[0.5px] border-paper-border'
-                : 'text-paper-muted hover:text-paper-ink font-medium'
+                ? 'bg-paper-surface text-paper-ink font-semibold border-paper-border'
+                : 'border-transparent text-paper-muted hover:text-paper-ink font-medium'
             }`}
           >
             目录
@@ -611,10 +611,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               setTab('pinned');
               setOpenSwipeId(null);
             }}
-            className={`py-1.5 rounded-full text-[12.5px] transition-all flex items-center justify-center gap-1 ${
+            className={`py-1.5 rounded-full text-[12.5px] border-[0.5px] transition-colors flex items-center justify-center gap-1 ${
               tab === 'pinned'
-                ? 'bg-paper-surface text-paper-ink font-semibold border-[0.5px] border-paper-border'
-                : 'text-paper-muted hover:text-paper-ink font-medium'
+                ? 'bg-paper-surface text-paper-ink font-semibold border-paper-border'
+                : 'border-transparent text-paper-muted hover:text-paper-ink font-medium'
             }`}
           >
             <Star className="w-3 h-3" />
@@ -1032,10 +1032,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 type="button"
                 onClick={() => setSubFolderMode('child')}
-                className={`py-1.5 rounded-full transition ${
+                className={`py-1.5 rounded-full border-[0.5px] transition-colors ${
                   subFolderMode === 'child'
-                    ? 'bg-paper-surface text-paper-ink font-semibold border-[0.5px] border-paper-border'
-                    : 'text-paper-muted'
+                    ? 'bg-paper-surface text-paper-ink font-semibold border-paper-border'
+                    : 'border-transparent text-paper-muted'
                 }`}
               >
                 子目录
@@ -1043,10 +1043,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 type="button"
                 onClick={() => setSubFolderMode('root')}
-                className={`py-1.5 rounded-full transition ${
+                className={`py-1.5 rounded-full border-[0.5px] transition-colors ${
                   subFolderMode === 'root'
-                    ? 'bg-paper-surface text-paper-ink font-semibold border-[0.5px] border-paper-border'
-                    : 'text-paper-muted'
+                    ? 'bg-paper-surface text-paper-ink font-semibold border-paper-border'
+                    : 'border-transparent text-paper-muted'
                 }`}
               >
                 根目录
