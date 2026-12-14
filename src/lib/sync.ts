@@ -51,7 +51,7 @@ const IGNORED_FILES = new Set([
   '.ds_store',
   'thumbs.db',
 ]);
-const MAX_CODE_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_CODE_FILE_BYTES = 1 * 1024 * 1024;
 
 function looksBinaryContent(content: string): boolean {
   // 与 Git 一致：检查前 8000 字符是否包含 NUL 字节，避免无后缀可执行文件写入编辑器
