@@ -18,22 +18,9 @@ import {
 } from './github';
 
 const NOTE_EXT = /\.(md|markdown|txt)$/i;
-const CODE_EXT =
-  /\.(md|markdown|txt|ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|kts|swift|c|cc|cpp|cxx|h|hpp|cs|rb|php|sql|sh|bash|zsh|fish|ps1|json|jsonc|yaml|yml|toml|ini|cfg|conf|env\.example|xml|html|htm|css|scss|sass|less|vue|svelte|astro|graphql|gql|proto|tf|hcl|lua|r|dart|scala|ex|exs|erl|zig|nim|prisma|gradle|cmake|mk)$/i;
-const SPECIAL_CODE_NAMES = new Set([
-  'dockerfile',
-  'makefile',
-  'procfile',
-  'license',
-  'readme',
-  '.gitignore',
-  '.gitattributes',
-  '.npmrc',
-  '.nvmrc',
-  '.editorconfig',
-  '.prettierrc',
-  '.eslintrc',
-]);
+// 代码仓改为二进制黑名单过滤，默认允许所有无后缀文件与任意文本/代码格式
+const BINARY_EXT =
+  /\.(png|jpe?g|gif|webp|ico|bmp|tiff?|avif|heic|heif|psd|ai|eps|mp3|wav|flac|ogg|m4a|aac|wma|mp4|mov|avi|mkv|webm|flv|wmv|m4v|zip|tar|gz|tgz|bz2|xz|7z|rar|zst|dmg|iso|pkg|deb|rpm|apk|ipa|nupkg|whl|egg|woff2?|ttf|otf|eot|exe|dll|so|dylib|bin|o|obj|a|lib|pyc|pyo|class|jar|war|ear|wasm|pdf|docx?|xlsx?|pptx?|sqlite3?|db|mdb|parquet|avro|orc|pkl|pickle|npy|npz|pt|pth|onnx|safetensors|pb|tflite|h5|hdf5)$/i;
 const IGNORED_DIRS = new Set([
   'node_modules',
   'dist',
@@ -61,8 +48,15 @@ const IGNORED_FILES = new Set([
   'poetry.lock',
   'composer.lock',
   'gemfile.lock',
+  '.ds_store',
+  'thumbs.db',
 ]);
-const MAX_CODE_FILE_BYTES = 220 * 1024;
+const MAX_CODE_FILE_BYTES = 10 * 1024 * 1024;
+
+function looksBinaryContent(content: string): boolean {
+  // 与 Git 一致：检查前 8000 字符是否包含 NUL 字节，避免无后缀可执行文件写入编辑器
+  return content.slice(0, 8000).includes('\0');
+}
 
 export const WORKSPACE_META_PATH = '.zhiwu.json';
 
@@ -84,9 +78,9 @@ export function isNoteFile(path: string, repoMode: RepoMode = 'notes', size?: nu
   }
   if (IGNORED_FILES.has(lowerName)) return false;
   if (/\.min\.(js|css)$/i.test(lowerName) || /\.map$/i.test(lowerName)) return false;
+  if (BINARY_EXT.test(lowerName)) return false;
 
-  if (SPECIAL_CODE_NAMES.has(lowerName)) return true;
-  return CODE_EXT.test(fileName);
+  return true;
 }
 
 export function normalizeWorkspaceMeta(raw: unknown): WorkspaceMeta {
@@ -353,6 +347,10 @@ export async function syncWithGitHub(
       batch.map(async (blob) => {
         try {
           const content = await fetchBlobContent(config, blob.sha);
+          if (repoMode === 'code' && looksBinaryContent(content)) {
+            downloaded++;
+            return;
+          }
           // Re-read latest local state to guard against edits made while blob was downloading
           const latestLocal = (await getNote(blob.path, namespace)) ?? localMap.get(blob.path);
 
