@@ -419,3 +419,26 @@ export function estimateReadingMinutes(content: string): number {
   const chars = content.replace(/\s+/g, '').length;
   return Math.max(1, Math.ceil(chars / 400));
 }
+
+/** Single source of truth for collision-safe `-1`, `-2` suffixing (handles extensionless names too). */
+export function resolveCollisionSafePath(
+  desiredPath: string,
+  occupiedPaths: Iterable<string>,
+  excludePath?: string
+): string {
+  const occupied = new Set<string>();
+  for (const p of occupiedPaths) {
+    if (p !== excludePath) occupied.add(p);
+  }
+  if (!occupied.has(desiredPath)) return desiredPath;
+
+  const hasExt = /\.[^./]+$/.test(desiredPath);
+  let idx = 1;
+  let candidate = desiredPath;
+  while (occupied.has(candidate)) {
+    candidate = hasExt
+      ? desiredPath.replace(/(\.[^./]+)$/, `-${idx++}$1`)
+      : `${desiredPath}-${idx++}`;
+  }
+  return candidate;
+}

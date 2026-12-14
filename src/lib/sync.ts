@@ -26,7 +26,7 @@ import {
   type GitHubFileResult,
   type GitHubTreeResponse,
 } from './github';
-import { resolveCollisionSafePath } from './workspace';
+import { resolveCollisionSafePath } from './markdown';
 
 const NOTE_EXT = /\.(md|markdown|txt)$/i;
 // 代码仓改为二进制黑名单过滤，默认允许所有无后缀文件与任意文本/代码格式
