@@ -40,6 +40,28 @@ describe('search helpers', () => {
     expect(res.html).toContain('<mark class="zhiwu-find-hit" data-find-index="1">TEST</mark>');
   });
 
+  it('never corrupts HTML entities and matches special characters in entity-encoded text', () => {
+    const html = '<p>a &amp; b -&gt; &lt;div&gt; &quot;ok&quot;</p>';
+
+    // Searching entity names must not break &amp; / &gt; / &quot;
+    expect(highlightHtmlMatches(html, 'amp')).toEqual({ html, count: 0 });
+    expect(highlightHtmlMatches(html, 'gt')).toEqual({ html, count: 0 });
+    expect(highlightHtmlMatches(html, 'quot')).toEqual({ html, count: 0 });
+
+    // Searching decoded symbols matches cleanly while preserving valid HTML entities
+    const arrow = highlightHtmlMatches(html, '->');
+    expect(arrow.count).toBe(1);
+    expect(arrow.html).toContain('<mark class="zhiwu-find-hit" data-find-index="0">-&gt;</mark>');
+
+    const amp = highlightHtmlMatches(html, 'a & b');
+    expect(amp.count).toBe(1);
+    expect(amp.html).toContain('<mark class="zhiwu-find-hit" data-find-index="0">a &amp; b</mark>');
+
+    const tag = highlightHtmlMatches(html, '<div>');
+    expect(tag.count).toBe(1);
+    expect(tag.html).toContain('<mark class="zhiwu-find-hit" data-find-index="0">&lt;div&gt;</mark>');
+  });
+
   it('splits code lines into highlighted segments with sequential indices', () => {
     const res = splitLineForHighlight('const foo = foo + 1;', 'foo', 5);
     expect(res.nextIndex).toBe(7);

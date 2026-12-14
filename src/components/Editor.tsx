@@ -154,9 +154,11 @@ export const Editor: React.FC<EditorProps> = ({
   const [findQuery, setFindQuery] = useState('');
   const [activeFindIndex, setActiveFindIndex] = useState(0);
   const findInputRef = useRef<HTMLInputElement>(null);
+  const hasWriteJumpedRef = useRef(false);
 
   const openFindBar = useCallback((initialQuery?: string) => {
     setFindOpen(true);
+    hasWriteJumpedRef.current = false;
     if (typeof initialQuery === 'string') {
       setFindQuery(initialQuery);
       setActiveFindIndex(0);
@@ -168,10 +170,16 @@ export const Editor: React.FC<EditorProps> = ({
   }, []);
 
   const closeFindBar = useCallback(() => {
+    const shouldFocusHit = mode === 'write' && hasWriteJumpedRef.current;
+    hasWriteJumpedRef.current = false;
     setFindOpen(false);
     setFindQuery('');
     setActiveFindIndex(0);
-  }, []);
+    if (shouldFocusHit && textareaRef.current) {
+      const ta = textareaRef.current;
+      requestAnimationFrame(() => ta.focus());
+    }
+  }, [mode]);
 
   useEffect(() => {
     if (!externalFindQuery) {
@@ -465,21 +473,39 @@ export const Editor: React.FC<EditorProps> = ({
     return () => cancelAnimationFrame(rafId);
   }, [activeFindQuery, activeFindIndex, totalFindMatches, mode, renderedHtml, highlightedCode]);
 
+  useEffect(() => {
+    hasWriteJumpedRef.current = false;
+  }, [activeFindQuery, note?.path, mode]);
+
+  useEffect(() => {
+    if (!activeFindQuery || mode !== 'write' || writeFindMatches.length === 0) return;
+    const hit = writeFindMatches[activeFindIndex];
+    const ta = textareaRef.current;
+    if (!hit || !ta) return;
+    // 更新选区并滚动到匹配行，但不抢走查找框焦点，避免连按 Enter 误删正文
+    ta.setSelectionRange(hit.start, hit.end);
+    const totalLines = Math.max(1, ta.value.split('\n').length);
+    const lineRatio = totalLines > 1 ? (hit.line - 1) / (totalLines - 1) : 0;
+    const targetScroll = Math.max(
+      0,
+      Math.round(lineRatio * ta.scrollHeight - ta.clientHeight * 0.35)
+    );
+    ta.scrollTop = targetScroll;
+  }, [activeFindQuery, activeFindIndex, mode, writeFindMatches]);
+
   const jumpToFindMatch = useCallback(
     (delta: number) => {
       if (totalFindMatches === 0) return;
+      if (mode === 'write' && !hasWriteJumpedRef.current && delta > 0) {
+        hasWriteJumpedRef.current = true;
+        setActiveFindIndex(0);
+        return;
+      }
+      hasWriteJumpedRef.current = true;
       const nextIdx = (activeFindIndex + delta + totalFindMatches) % totalFindMatches;
       setActiveFindIndex(nextIdx);
-      if (mode === 'write' && textareaRef.current) {
-        const hit = writeFindMatches[nextIdx];
-        if (hit) {
-          const ta = textareaRef.current;
-          ta.focus();
-          ta.setSelectionRange(hit.start, hit.end);
-        }
-      }
     },
-    [totalFindMatches, activeFindIndex, mode, writeFindMatches]
+    [totalFindMatches, activeFindIndex, mode]
   );
 
   // Resolve relative images from private GitHub repos using user token
@@ -1143,7 +1169,7 @@ export const Editor: React.FC<EditorProps> = ({
       {note.syncError && note.status !== 'conflict' && (
         <div
           className={`bg-red-500/12 border-b border-red-500/25 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 ${
-            isMobileWrite ? '' : 'mt-[calc(env(safe-area-inset-top,0px)+54px)] md:mt-0'
+            isMobileWrite ? '' : findOpen ? 'mt-[calc(env(safe-area-inset-top,0px)+106px)] md:mt-0' : 'mt-[calc(env(safe-area-inset-top,0px)+54px)] md:mt-0'
           }`}
         >
           <div className="flex items-center gap-2 text-red-700 dark:text-red-300 min-w-0">
@@ -1180,7 +1206,7 @@ export const Editor: React.FC<EditorProps> = ({
       {note.status === 'conflict' && (
         <div
           className={`bg-amber-500/15 border-b border-amber-500/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 ${
-            isMobileWrite ? '' : 'mt-[calc(env(safe-area-inset-top,0px)+54px)] md:mt-0'
+            isMobileWrite ? '' : findOpen ? 'mt-[calc(env(safe-area-inset-top,0px)+106px)] md:mt-0' : 'mt-[calc(env(safe-area-inset-top,0px)+54px)] md:mt-0'
           }`}
         >
           <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
@@ -1408,7 +1434,11 @@ export const Editor: React.FC<EditorProps> = ({
         {(mode === 'read' || mode === 'split') && (
           <div
             ref={previewRef}
-            className="flex-1 md:overflow-y-auto px-5 md:px-14 pt-[calc(env(safe-area-inset-top,0px)+68px)] md:pt-10 pb-[calc(44px+env(safe-area-inset-bottom,0px))] md:pb-16"
+            className={`flex-1 md:overflow-y-auto px-5 md:px-14 ${
+              findOpen
+                ? 'pt-[calc(env(safe-area-inset-top,0px)+120px)]'
+                : 'pt-[calc(env(safe-area-inset-top,0px)+68px)]'
+            } md:pt-10 pb-[calc(44px+env(safe-area-inset-bottom,0px))] md:pb-16`}
             onDoubleClick={(e) => {
               if (mode !== 'read') return;
               const target = e.target as HTMLElement | null;

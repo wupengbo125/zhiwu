@@ -518,6 +518,14 @@ export default function App() {
         .filter((n) => n.status !== 'deleted')
         .sort((a, b) => b.updatedAt - a.updatedAt);
 
+      if (isCodeRepo) {
+        setActiveFolder((cur) =>
+          cur === DEFAULT_FOLDER && !visible.some((n) => n.path.startsWith(`${DEFAULT_FOLDER}/`))
+            ? null
+            : cur
+        );
+      }
+
       setActivePath((current) => {
         const target = preferredPath ?? current ?? localStorage.getItem(LAST_OPEN_KEY);
         if (target && visible.some((n) => n.path === target)) return target;
@@ -766,7 +774,7 @@ export default function App() {
       await finalizeAutoTitleIfNeeded(activePath, committed ?? undefined);
     }
     setActivePath(path);
-    setActiveFolder(getFolderOfPath(path) || DEFAULT_FOLDER);
+    setActiveFolder(getFolderOfPath(path) || (configRef.current?.repoMode === 'code' ? null : DEFAULT_FOLDER));
     localStorage.setItem(LAST_OPEN_KEY, path);
     closeMobileDrawer();
     void refreshNoteFromRemote(path);
@@ -874,6 +882,10 @@ export default function App() {
     const fileName = oldPath.split('/').pop() || oldPath;
     const nextPath = `${cleanedFolder}/${fileName}`;
     if (nextPath === oldPath) return;
+
+    if (oldPath === activePath) {
+      await flushEditorDraftRef.current?.();
+    }
 
     // 保留原目录和目标目录，避免把目录里最后一篇笔记移走后目录莫名消失
     const sourceFolder = getFolderOfPath(oldPath);
@@ -1061,6 +1073,7 @@ export default function App() {
     setActiveDbNamespace(targetId);
     persistRepos(repos, targetId);
     setActivePath(null);
+    setActiveFolder(target.repoMode === 'code' ? null : DEFAULT_FOLDER);
     setMode('read');
     await reloadFromDB(null, target.repoMode);
     showToast(`已切换到「${target.label || target.repo.split('/').pop()}」`);

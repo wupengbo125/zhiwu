@@ -16,8 +16,32 @@ export interface NoteSearchHit {
   snippets: SearchSnippet[];
 }
 
-function escapeRegExp(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const NAMED_HTML_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: '\u00a0',
+};
+
+function decodeKnownEntity(
+  dec: string | undefined,
+  hex: string | undefined,
+  named: string | undefined
+): string | null {
+  if (dec !== undefined) {
+    const cp = Number.parseInt(dec, 10);
+    return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : null;
+  }
+  if (hex !== undefined) {
+    const cp = Number.parseInt(hex, 16);
+    return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : null;
+  }
+  if (named !== undefined) {
+    return NAMED_HTML_ENTITIES[named.toLowerCase()] ?? null;
+  }
+  return null;
 }
 
 /**
@@ -93,9 +117,85 @@ export function extractSearchSnippets(
 }
 
 /**
+ * Highlight matches in a raw HTML text segment without ever splitting HTML entities
+ * (e.g., `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&#39;`), while allowing queries like `a & b`
+ * or `->` to match their entity-encoded forms cleanly.
+ */
+function highlightHtmlTextSegment(
+  rawText: string,
+  lowerQuery: string,
+  nextIndex: () => number
+): string {
+  const entityRegex = /&(?:#(\d+)|#x([0-9a-fA-F]+)|([a-zA-Z]+));/g;
+  let decoded = '';
+  const rawStarts: number[] = [];
+  const rawEnds: number[] = [];
+
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+  while ((match = entityRegex.exec(rawText)) !== null) {
+    const start = match.index;
+    const end = start + match[0].length;
+    for (let i = cursor; i < start; i++) {
+      decoded += rawText[i];
+      rawStarts.push(i);
+      rawEnds.push(i + 1);
+    }
+
+    const decodedChar = decodeKnownEntity(match[1], match[2], match[3]);
+    if (decodedChar !== null) {
+      for (let j = 0; j < decodedChar.length; j++) {
+        decoded += decodedChar[j];
+        rawStarts.push(start);
+        rawEnds.push(end);
+      }
+    } else {
+      for (let i = start; i < end; i++) {
+        decoded += rawText[i];
+        rawStarts.push(i);
+        rawEnds.push(i + 1);
+      }
+    }
+    cursor = end;
+  }
+
+  for (let i = cursor; i < rawText.length; i++) {
+    decoded += rawText[i];
+    rawStarts.push(i);
+    rawEnds.push(i + 1);
+  }
+
+  const lowerDecoded = decoded.toLowerCase();
+  const qLen = lowerQuery.length;
+  let pos = lowerDecoded.indexOf(lowerQuery, 0);
+  if (pos === -1) return rawText;
+
+  let out = '';
+  let rawCursor = 0;
+
+  while (pos !== -1) {
+    const rStart = rawStarts[pos];
+    const rEnd = rawEnds[pos + qLen - 1];
+    if (rStart > rawCursor) {
+      out += rawText.slice(rawCursor, rStart);
+    }
+    const idx = nextIndex();
+    out += `<mark class="zhiwu-find-hit" data-find-index="${idx}">${rawText.slice(rStart, rEnd)}</mark>`;
+    rawCursor = rEnd;
+    pos = lowerDecoded.indexOf(lowerQuery, pos + qLen);
+  }
+
+  if (rawCursor < rawText.length) {
+    out += rawText.slice(rawCursor);
+  }
+
+  return out;
+}
+
+/**
  * Safely wrap case-insensitive matches inside rendered HTML text nodes with
  * `<mark class="zhiwu-find-hit" data-find-index="N">`, never mutating tags, attributes,
- * `<button>`, or `<svg>` elements.
+ * HTML entities, `<button>`, or `<svg>` elements.
  */
 export function highlightHtmlMatches(
   html: string,
@@ -104,7 +204,7 @@ export function highlightHtmlMatches(
   const q = query.trim();
   if (!q || !html) return { html, count: 0 };
 
-  const regex = new RegExp(escapeRegExp(q), 'gi');
+  const lowerQuery = q.toLowerCase();
   const parts = html.split(/(<[^>]+>)/g);
   let count = 0;
   let skipDepth = 0;
@@ -123,10 +223,7 @@ export function highlightHtmlMatches(
 
     if (skipDepth > 0 || !part) return part;
 
-    return part.replace(regex, (matched) => {
-      const idx = count++;
-      return `<mark class="zhiwu-find-hit" data-find-index="${idx}">${matched}</mark>`;
-    });
+    return highlightHtmlTextSegment(part, lowerQuery, () => count++);
   });
 
   return { html: out.join(''), count };
