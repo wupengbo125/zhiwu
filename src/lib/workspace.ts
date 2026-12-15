@@ -237,7 +237,6 @@ export function createWorkspaceStore(options: WorkspaceStoreOptions = {}): Works
     }
 
     const inheritedSha = targetExisting?.status === 'deleted' ? targetExisting.sha : undefined;
-    await tombstoneOrRemove(existing, namespace);
     const moved: NoteRecord = {
       path: newPath,
       content: existing.content,
@@ -246,6 +245,7 @@ export function createWorkspaceStore(options: WorkspaceStoreOptions = {}): Works
       status: inheritedSha ? 'dirty' : 'local-only',
     };
     await store.saveNote(moved, namespace);
+    await tombstoneOrRemove(existing, namespace);
     return { ok: true, moved };
   }
 

@@ -152,12 +152,18 @@ export async function fetchBlobContent(config: GitHubConfig, sha: string): Promi
 export async function fetchFileByPath(config: GitHubConfig, path: string): Promise<GitHubFileResult> {
   const { owner, name } = parseRepo(config.repo);
   const branch = encodeURIComponent(config.branch.trim() || 'main');
-  const data = await ghFetch<{ content: string; sha: string; encoding: string }>(
+  const data = await ghFetch<{ content?: string; sha: string; encoding?: string; size?: number }>(
     config,
     `${API_BASE}/repos/${owner}/${name}/contents/${encodeRepoPath(path)}?ref=${branch}`
   );
+  if (data.encoding === 'none' || (!data.content && data.sha && (data.size ?? 0) > 0)) {
+    return {
+      content: await fetchBlobContent(config, data.sha),
+      sha: data.sha,
+    };
+  }
   return {
-    content: data.encoding === 'base64' ? decodeBase64Utf8(data.content) : data.content,
+    content: data.encoding === 'base64' ? decodeBase64Utf8(data.content ?? '') : (data.content ?? ''),
     sha: data.sha,
   };
 }
@@ -226,11 +232,19 @@ export async function fetchRepoImageDataUrl(
   try {
     const { owner, name } = parseRepo(config.repo);
     const branch = encodeURIComponent(config.branch.trim() || 'main');
-    const data = await ghFetch<{ content?: string; encoding?: string }>(
+    const data = await ghFetch<{ content?: string; encoding?: string; sha?: string }>(
       config,
       `${API_BASE}/repos/${owner}/${name}/contents/${encodeRepoPath(clean)}?ref=${branch}`
     );
-    if (!data.content) return null;
+    let base64 = data.content;
+    if (!base64 && data.sha) {
+      const blob = await ghFetch<{ content?: string; encoding?: string }>(
+        config,
+        `${API_BASE}/repos/${owner}/${name}/git/blobs/${data.sha}`
+      );
+      base64 = blob.content;
+    }
+    if (!base64) return null;
     const ext = clean.split('.').pop()?.toLowerCase() || 'png';
     const mime =
       ext === 'jpg' || ext === 'jpeg'
@@ -242,7 +256,7 @@ export async function fetchRepoImageDataUrl(
             : ext === 'svg'
               ? 'image/svg+xml'
               : 'image/png';
-    const url = `data:${mime};base64,${data.content.replace(/\s/g, '')}`;
+    const url = `data:${mime};base64,${base64.replace(/\s/g, '')}`;
     assetUrlCache.set(cacheKey, url);
     return url;
   } catch {

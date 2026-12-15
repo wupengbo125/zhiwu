@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
@@ -131,6 +131,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => loadCollapsedState());
   const [openSwipeId, setOpenSwipeId] = useState<string | null>(null);
   const [desktopConfirmId, setDesktopConfirmId] = useState<string | null>(null);
+  const desktopConfirmTimerRef = useRef<number | null>(null);
   const [movingNote, setMovingNote] = useState<NoteRecord | null>(null);
 
   // Folder `···` Q-bouncy Popover state
@@ -255,7 +256,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const submitSubFolder = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = subFolderInput.trim().replace(/^\/+|\/+$/g, '');
+    const cleaned = subFolderInput.trim().replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '');
     if (!cleaned || !creatingFolderParent) return;
     const fullPath =
       subFolderMode === 'child' ? `${creatingFolderParent.path}/${cleaned}` : cleaned;
@@ -273,10 +274,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setSubFolderInput('');
   };
 
+  useEffect(() => {
+    return () => {
+      if (desktopConfirmTimerRef.current !== null) {
+        window.clearTimeout(desktopConfirmTimerRef.current);
+        desktopConfirmTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const triggerDesktopDelete = (id: string, fn: () => void) => {
+    if (desktopConfirmTimerRef.current !== null) {
+      window.clearTimeout(desktopConfirmTimerRef.current);
+      desktopConfirmTimerRef.current = null;
+    }
     if (desktopConfirmId !== id) {
       setDesktopConfirmId(id);
-      window.setTimeout(() => {
+      desktopConfirmTimerRef.current = window.setTimeout(() => {
+        desktopConfirmTimerRef.current = null;
         setDesktopConfirmId((cur) => (cur === id ? null : cur));
       }, 3000);
     } else {
@@ -532,11 +547,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
     [tree]
   );
 
-  // Compute live sibling position for the open folder menu
-  const menuFolderIdx = menuFolder
-    ? menuFolder.siblingPaths.indexOf(menuFolder.node.path)
-    : -1;
   const menuFolderPinned = menuFolder ? pinnedFolderSet.has(menuFolder.node.path) : false;
+  const menuSiblingPaths = menuFolder
+    ? menuFolder.siblingPaths.filter((p) => pinnedFolderSet.has(p) === menuFolderPinned)
+    : [];
+  const menuFolderIdx = menuFolder
+    ? menuSiblingPaths.indexOf(menuFolder.node.path)
+    : -1;
 
   return (
     <aside
@@ -906,9 +923,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               type="button"
               disabled={menuFolderIdx <= 0}
               onClick={() => {
-                const { node, siblingPaths } = menuFolder;
+                const { node } = menuFolder;
                 closeFolderMenu();
-                onReorderFolder(node.path, 'up', siblingPaths);
+                onReorderFolder(node.path, 'up', menuSiblingPaths);
               }}
               className="w-full flex items-center gap-3 px-4 h-[44px] hover:bg-black/[0.045] active:bg-black/[0.085] transition text-left disabled:opacity-35 disabled:pointer-events-none"
             >
@@ -919,12 +936,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               type="button"
               disabled={
-                menuFolderIdx < 0 || menuFolderIdx >= menuFolder.siblingPaths.length - 1
+                menuFolderIdx < 0 || menuFolderIdx >= menuSiblingPaths.length - 1
               }
               onClick={() => {
-                const { node, siblingPaths } = menuFolder;
+                const { node } = menuFolder;
                 closeFolderMenu();
-                onReorderFolder(node.path, 'down', siblingPaths);
+                onReorderFolder(node.path, 'down', menuSiblingPaths);
               }}
               className="w-full flex items-center gap-3 px-4 h-[44px] hover:bg-black/[0.045] active:bg-black/[0.085] transition text-left disabled:opacity-35 disabled:pointer-events-none"
             >
@@ -1081,31 +1098,37 @@ export const Sidebar: React.FC<SidebarProps> = ({
           onClose={() => setMovingNote(null)}
         >
           <div className="rounded-[20px] bg-paper-surface border-[0.5px] border-paper-border overflow-hidden divide-y divide-paper-border">
-            {orderedFolders.map((folder) => {
-              const currentFolder = movingNote.path.includes('/')
-                ? movingNote.path.split('/').slice(0, -1).join('/')
-                : 'one';
-              const isCurrent = folder.path === currentFolder;
-              return (
-                <button
-                  key={folder.path}
-                  type="button"
-                  onClick={() => {
-                    const target = movingNote.path;
-                    setMovingNote(null);
-                    onMoveNote(target, folder.path);
-                  }}
-                  style={{ paddingLeft: `${16 + folder.depth * 18}px` }}
-                  className="w-full flex items-center justify-between gap-3 pr-4 min-h-[48px] text-[14.5px] text-paper-ink hover:bg-paper-sub/60 active:bg-paper-sub transition"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Folder className="w-[18px] h-[18px] text-paper-muted shrink-0" />
-                    <span className="truncate font-medium">{folder.name}</span>
-                  </div>
-                  {isCurrent && <Check className="w-4 h-4 text-paper-accent shrink-0" />}
-                </button>
-              );
-            })}
+            {orderedFolders.length === 0 ? (
+              <div className="px-4 py-8 text-center text-xs text-paper-muted">暂无可选目录</div>
+            ) : (
+              orderedFolders.map((folder) => {
+                const currentFolder = movingNote.path.includes('/')
+                  ? movingNote.path.split('/').slice(0, -1).join('/')
+                  : config?.repoMode === 'code'
+                    ? ''
+                    : 'one';
+                const isCurrent = folder.path === currentFolder;
+                return (
+                  <button
+                    key={folder.path}
+                    type="button"
+                    onClick={() => {
+                      const target = movingNote.path;
+                      setMovingNote(null);
+                      onMoveNote(target, folder.path);
+                    }}
+                    style={{ paddingLeft: `${16 + folder.depth * 18}px` }}
+                    className="w-full flex items-center justify-between gap-3 pr-4 min-h-[48px] text-[14.5px] text-paper-ink hover:bg-paper-sub/60 active:bg-paper-sub transition"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Folder className="w-[18px] h-[18px] text-paper-muted shrink-0" />
+                      <span className="truncate font-medium">{folder.name}</span>
+                    </div>
+                    {isCurrent && <Check className="w-4 h-4 text-paper-accent shrink-0" />}
+                  </button>
+                );
+              })
+            )}
           </div>
         </BottomSheet>
       )}

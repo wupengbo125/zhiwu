@@ -512,16 +512,30 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
   const startRouteToPerch = (target: PerchCandidate) => {
     const s = simRef.current;
     const dist = Math.hypot(target.x - s.x, target.y - s.y);
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-    if (dist < 14) {
+    if (dist < 14 || reducedMotion) {
       s.anchorEl = target.el;
       s.anchorRatio = target.ratio;
       s.anchorFrame = target.frameSpot;
       s.x = target.x;
       s.y = target.y;
+      s.tilt = 0;
       s.state = 'sit';
       s.timer = 0;
       s.sitDuration = randomRest(opt, quietMode);
+      if (reducedMotion) {
+        setRender((prev) => ({
+          ...prev,
+          x: target.x,
+          y: target.y,
+          tilt: 0,
+          row: 1,
+          shadowScale: 1,
+          shadowOpacity: 0.26,
+          ready: true,
+        }));
+      }
       return;
     }
 
@@ -537,7 +551,11 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
 
   // Initial placement & transition when switching screens / species
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      simRef.current.anchorEl = null;
+      simRef.current.targetEl = null;
+      return;
+    }
     const timer = window.setTimeout(() => {
       const s = simRef.current;
       const target = chooseNextPerch(false, !s.initialized);
@@ -860,9 +878,10 @@ export const FloatingSpirit: React.FC<FloatingSpiritProps> = ({
 
   const handleTap = () => {
     const s = simRef.current;
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const clingingWall =
       s.anchorFrame === 'wall-left-mid' || s.anchorFrame === 'wall-right-mid';
-    if (opt.motion === 'ground' && !clingingWall) {
+    if (!reducedMotion && opt.motion === 'ground' && s.state === 'sit' && !clingingWall) {
       s.state = 'playfulHop';
       s.timer = 0;
     } else {

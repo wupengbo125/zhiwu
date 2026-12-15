@@ -91,4 +91,10 @@ describe('search helpers', () => {
     expect(unicodeRes.count).toBe(1);
     expect(unicodeRes.html).toContain('İstanbul <mark class="zhiwu-find-hit" data-find-index="0">hello</mark> world');
   });
+  it('handles quoted > inside HTML tag attributes without breaking tag boundaries', () => {
+    const html = '<p><a title="a > b" href="https://example.com">hello world</a></p>';
+    const res = highlightHtmlMatches(html, 'hello');
+    expect(res.count).toBe(1);
+    expect(res.html).toBe('<p><a title="a > b" href="https://example.com"><mark class="zhiwu-find-hit" data-find-index="0">hello</mark> world</a></p>');
+  });
 });

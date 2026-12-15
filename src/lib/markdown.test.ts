@@ -1,3 +1,4 @@
+import DOMPurify from 'dompurify';
 import { describe, expect, it } from 'vitest';
 import {
   applyLinePrefixEdit,
@@ -196,5 +197,76 @@ describe('Markdown Document Module', () => {
       selectionStart: 2,
       selectionEnd: 10,
     });
+  });
+  it('requires whitespace after ] in toggleMarkdownTask and handles inline/non-empty-closing fences', () => {
+    const noSpace = '- [ ]not-a-task\n- [ ] real-task';
+    const toggled = toggleMarkdownTask(noSpace, 0);
+    expect(toggled).toBe('- [ ]not-a-task\n- [x] real-task');
+
+    const trickyFences = [
+      '```inline``` ==yes==',
+      '```md',
+      '```not-a-close',
+      '==still-in-fence==',
+      '```',
+      '==outside==',
+    ].join('\n');
+    const hl = preprocessHighlights(trickyFences);
+    expect(hl).toContain('```inline``` <mark>yes</mark>');
+    expect(hl).toContain('==still-in-fence==');
+    expect(hl).toContain('<mark>outside</mark>');
+  });
+
+  it('keeps extractHeadings and renderMarkdown heading IDs aligned for setext and raw HTML headings', () => {
+    const md = [
+      'Setext One',
+      '==========',
+      '',
+      '<h2>Raw HTML Two</h2>',
+      '',
+      '### ATX Three',
+    ].join('\n');
+    const headings = extractHeadings(md);
+    expect(headings).toEqual([
+      { id: 'zhiwu-h-0', text: 'Setext One', level: 1 },
+      { id: 'zhiwu-h-1', text: 'Raw HTML Two', level: 2 },
+      { id: 'zhiwu-h-2', text: 'ATX Three', level: 3 },
+    ]);
+    const dp = DOMPurify as unknown as { sanitize?: (html: string) => string };
+    const origSanitize = dp.sanitize;
+    dp.sanitize = (html: string) => html;
+    try {
+      const html = renderMarkdown(md);
+      expect(html).toContain('<h1 id="zhiwu-h-0">Setext One</h1>');
+      expect(html).toContain('<h2 id="zhiwu-h-1">Raw HTML Two</h2>');
+      expect(html).toContain('<h3 id="zhiwu-h-2">ATX Three</h3>');
+    } finally {
+      dp.sanitize = origSanitize;
+    }
+  });
+
+  it('keeps extractHeadings and renderMarkdown IDs aligned for symbol-only and sanitized HTML headings', () => {
+    const md = [
+      '## *',
+      '',
+      '<h1><script>alert(1)</script></h1>',
+      '',
+      '## Real Section',
+    ].join('\n');
+    const dp = DOMPurify as unknown as { sanitize?: (html: string) => string };
+    const origSanitize = dp.sanitize;
+    dp.sanitize = (html: string) => html.replace(/<script[\s\S]*?<\/script>/gi, '');
+    try {
+      const headings = extractHeadings(md);
+      const html = renderMarkdown(md);
+      expect(headings).toEqual([
+        { id: 'zhiwu-h-0', text: '*', level: 2 },
+        { id: 'zhiwu-h-1', text: 'Real Section', level: 2 },
+      ]);
+      expect(html).toContain('<h2 id="zhiwu-h-0">*</h2>');
+      expect(html).toContain('<h2 id="zhiwu-h-1">Real Section</h2>');
+    } finally {
+      dp.sanitize = origSanitize;
+    }
   });
 });

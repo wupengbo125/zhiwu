@@ -141,6 +141,7 @@ export default function App() {
     typeof window !== 'undefined' ? window.innerWidth : 390;
   const [drawerWidth, setDrawerWidth] = useState<number>(calcDrawerWidth);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const resetScrollOnDrawerUnlockRef = useRef(false);
   const drawerX = useMotionValue(-calcDrawerWidth());
   const drawerBackdropBg = useTransform(
     drawerX,
@@ -164,9 +165,12 @@ export default function App() {
     return () => window.removeEventListener('resize', onResize);
   }, [mobileDrawerOpen, drawerX]);
 
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
   // 目录抽屉展开时锁死底层笔记页面滚动，彻底防止 iOS 滚动穿透与右侧出现笔记页滚动条
   useEffect(() => {
-    if (!mobileDrawerOpen || window.innerWidth >= 768) return;
+    if (!mobileDrawerOpen || !isMobile) return;
     const scrollY = window.scrollY;
     const html = document.documentElement;
     const body = document.body;
@@ -194,9 +198,11 @@ export default function App() {
       body.style.right = prevBodyRight;
       body.style.width = prevBodyWidth;
       body.style.overflow = prevBodyOverflow;
-      window.scrollTo(0, scrollY);
+      const shouldReset = resetScrollOnDrawerUnlockRef.current;
+      resetScrollOnDrawerUnlockRef.current = false;
+      window.scrollTo(0, shouldReset ? 0 : scrollY);
     };
-  }, [mobileDrawerOpen]);
+  }, [mobileDrawerOpen, isMobile]);
 
   const openMobileDrawer = useCallback(
     (velocity = 0) => {
@@ -414,9 +420,6 @@ export default function App() {
   const [lastSyncedAt, setLastSyncedAt] = useState<number | undefined>();
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
 
-  const [isMobile, setIsMobile] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 768 : false
-  );
   const [showDesktopSidebar, setShowDesktopSidebar] = useState(true);
   const [showToc, setShowToc] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -434,16 +437,27 @@ export default function App() {
   const lastSyncedAtRef = useRef<number>(0);
   const autoSyncTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const reloadSeqRef = useRef(0);
   const flushEditorDraftRef = useRef<(() => Promise<string | null>) | null>(null);
   const discardEditorDraftRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 767px)');
-    const onChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    const onChange = (e: MediaQueryListEvent) => {
+      setIsMobile(e.matches);
+      if (!e.matches) {
+        setMobileDrawerOpen(false);
+        drawerX.set(-calcDrawerWidth());
+      }
+    };
     setIsMobile(mq.matches);
+    if (!mq.matches) {
+      setMobileDrawerOpen(false);
+      drawerX.set(-calcDrawerWidth());
+    }
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
-  }, []);
+  }, [drawerX]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -515,11 +529,16 @@ export default function App() {
 
   const reloadFromDB = useCallback(
     async (preferredPath?: string | null, overrideRepoMode?: 'notes' | 'code') => {
+      const seq = ++reloadSeqRef.current;
+      const ns = getActiveDbNamespace();
       const [all, meta, wsRecord] = await Promise.all([
-        getAllNotes(),
-        getSyncMeta(),
-        getWorkspaceMetaRecord(),
+        getAllNotes(ns),
+        getSyncMeta(ns),
+        getWorkspaceMetaRecord(ns),
       ]);
+      if (seq !== reloadSeqRef.current || getActiveDbNamespace() !== ns) {
+        return;
+      }
       setNotes(all);
       setLastSyncedAt(meta.lastSyncedAt);
       lastSyncedAtRef.current = meta.lastSyncedAt ?? 0;
@@ -538,7 +557,6 @@ export default function App() {
             : [DEFAULT_FOLDER, ...m.emptyFolders];
         setCustomFolders(mergedFolders);
       } else {
-        const ns = getActiveDbNamespace();
         if (ns !== 'default') {
           setFolderOrder([]);
           setPinnedFolders([]);
@@ -720,33 +738,50 @@ export default function App() {
           else showToast('已保存在本地');
         })();
       } else if (e.key === 'Escape') {
-        setSettingsOpen(false);
-        closeMobileDrawer();
+        if (settingsOpen) {
+          setSettingsOpen(false);
+        } else if (mobileDrawerOpen) {
+          closeMobileDrawer();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [config, runSync, showToast]);
+  }, [config, runSync, showToast, settingsOpen, mobileDrawerOpen, closeMobileDrawer]);
 
   // 切入后台时：编辑中仅落盘本地防丢，非编辑态再静默同步
   useEffect(() => {
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
-        void flushEditorDraftRef.current?.();
-        if (mode !== 'write' && config && navigator.onLine && !syncingRef.current) {
-          void runSync(config, true);
-        }
+        void (async () => {
+          await flushEditorDraftRef.current?.();
+          if (mode !== 'write' && config && navigator.onLine && !syncingRef.current) {
+            void runSync(config, true);
+          }
+        })();
       }
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
   }, [config, mode, runSync]);
 
+  useEffect(() => {
+    return () => {
+      if (autoSyncTimerRef.current) {
+        window.clearTimeout(autoSyncTimerRef.current);
+        autoSyncTimerRef.current = null;
+      }
+    };
+  }, [activeRepoId]);
+
   const scheduleAutoSync = useCallback(() => {
     if (!config || !navigator.onLine) return;
     if (autoSyncTimerRef.current) window.clearTimeout(autoSyncTimerRef.current);
+    const cfg = config;
     autoSyncTimerRef.current = window.setTimeout(() => {
-      runSync(config, true);
+      autoSyncTimerRef.current = null;
+      if (resolveSyncNamespace(cfg) !== getActiveDbNamespace()) return;
+      runSync(cfg, true);
     }, 4500);
   }, [config, runSync]);
 
@@ -857,6 +892,7 @@ export default function App() {
     if (window.innerWidth < 768) {
       setMode('read');
       if (!highlightQuery?.trim()) {
+        if (mobileDrawerOpen) resetScrollOnDrawerUnlockRef.current = true;
         window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
       }
     }
@@ -894,6 +930,7 @@ export default function App() {
     setActiveFolder(getFolderOfPath(candidate) || (repoMode === 'code' ? null : DEFAULT_FOLDER));
     localStorage.setItem(LAST_OPEN_KEY, candidate);
     setMode('write');
+    if (mobileDrawerOpen) resetScrollOnDrawerUnlockRef.current = true;
     closeMobileDrawer();
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   };
@@ -914,7 +951,7 @@ export default function App() {
   };
 
   const handleCreateFolder = (folderPath: string) => {
-    const cleaned = folderPath.trim().replace(/^\/+|\/+$/g, '');
+    const cleaned = folderPath.trim().replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '');
     if (!cleaned) return;
     const nextFolders = customFolders.includes(cleaned)
       ? customFolders
@@ -1169,6 +1206,10 @@ export default function App() {
   const handleSelectRepo = async (repoId: string) => {
     const target = repos.find((r) => (r.id || r.repo) === repoId);
     if (!target) return;
+    if (autoSyncTimerRef.current) {
+      window.clearTimeout(autoSyncTimerRef.current);
+      autoSyncTimerRef.current = null;
+    }
     await flushEditorDraftRef.current?.();
     const targetId = target.id || target.repo;
     setActiveDbNamespace(targetId);
@@ -1217,6 +1258,10 @@ export default function App() {
   const handleDeleteRepo = async (repoId: string) => {
     const isDeletingActive = repoId === activeRepoId;
     if (isDeletingActive) {
+      if (autoSyncTimerRef.current) {
+        window.clearTimeout(autoSyncTimerRef.current);
+        autoSyncTimerRef.current = null;
+      }
       await flushEditorDraftRef.current?.();
     }
     await deleteRepoDatabase(repoId);
@@ -1257,6 +1302,10 @@ export default function App() {
     const name = target?.label || target?.repo.split('/').pop() || '该仓库';
     await deleteRepoDatabase(repoId);
     if (repoId === activeRepoId) {
+      if (autoSyncTimerRef.current) {
+        window.clearTimeout(autoSyncTimerRef.current);
+        autoSyncTimerRef.current = null;
+      }
       setActivePath(null);
       setMode('read');
       await reloadFromDB(null);

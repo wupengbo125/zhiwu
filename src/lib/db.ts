@@ -38,7 +38,19 @@ function openDB(namespace = activeNamespace): Promise<IDBDatabase> {
         db.createObjectStore(META_STORE, { keyPath: 'key' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        db.close();
+        dbPromiseMap.delete(dbName);
+      };
+      db.onclose = () => {
+        if (dbPromiseMap.get(dbName) === promise) {
+          dbPromiseMap.delete(dbName);
+        }
+      };
+      resolve(db);
+    };
     req.onerror = () => reject(req.error);
   });
 
@@ -98,6 +110,7 @@ export async function saveNote(note: NoteRecord, namespace?: string): Promise<vo
     tx.objectStore(NOTES_STORE).put(note);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new DOMException('Transaction aborted', 'AbortError'));
   });
 }
 
@@ -108,6 +121,7 @@ export async function removeNoteRecord(path: string, namespace?: string): Promis
     tx.objectStore(NOTES_STORE).delete(path);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new DOMException('Transaction aborted', 'AbortError'));
   });
 }
 
@@ -119,6 +133,7 @@ export async function clearAllNotes(namespace?: string): Promise<void> {
     tx.objectStore(META_STORE).clear();
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new DOMException('Transaction aborted', 'AbortError'));
   });
 }
 
@@ -142,6 +157,7 @@ export async function saveSyncMeta(meta: SyncMeta, namespace?: string): Promise<
     tx.objectStore(META_STORE).put({ key: 'sync', value: meta });
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new DOMException('Transaction aborted', 'AbortError'));
   });
 }
 
@@ -168,5 +184,6 @@ export async function saveWorkspaceMetaRecord(
     tx.objectStore(META_STORE).put({ key: 'workspace', value: record });
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new DOMException('Transaction aborted', 'AbortError'));
   });
 }

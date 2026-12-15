@@ -71,7 +71,7 @@ export const ActionSheet: React.FC<ActionSheetProps> = ({
             <span>返回</span>
           </button>
 
-          <div className="rounded-[20px] bg-paper-surface border-[0.5px] border-paper-border overflow-hidden divide-y divide-paper-border max-h-[52vh] overflow-y-auto">
+          <div className="rounded-[20px] bg-paper-surface border-[0.5px] border-paper-border overflow-hidden divide-y divide-paper-border">
             {folders.length === 0 ? (
               <div className="px-4 py-8 text-center text-xs text-paper-muted">暂无可选目录</div>
             ) : (

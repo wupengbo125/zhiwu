@@ -51,14 +51,24 @@ self.addEventListener('fetch', (event) => {
     caches.match(request).then((cached) => {
       const fetchPromise = fetch(request)
         .then((res) => {
-          if (res && res.status === 200 && res.type === 'basic') {
+          const contentType = res?.headers.get('content-type') || '';
+          if (
+            res &&
+            res.status === 200 &&
+            res.type === 'basic' &&
+            !contentType.includes('text/html')
+          ) {
             const clone = res.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
           }
           return res;
         })
-        .catch(() => cached);
-      return cached || fetchPromise;
+        .catch(() => cached || Response.error());
+      if (cached) {
+        event.waitUntil(fetchPromise);
+        return cached;
+      }
+      return fetchPromise;
     })
   );
 });

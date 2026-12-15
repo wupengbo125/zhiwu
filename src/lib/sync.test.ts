@@ -702,4 +702,209 @@ describe('SyncEngine', () => {
     expect(calls).toBe(2);
     expect(refreshed?.content).toBe('v2-remote');
   });
+  it('preserves in-flight recreated note during remote deleteFile and clears stale sha', async () => {
+    const store = createMemoryStore();
+    const { remote } = createMockRemote({
+      'one/recreate.md': { content: 'old', sha: 'sha-old' },
+    });
+    await store.saveNote(
+      { path: 'one/recreate.md', content: 'old', sha: 'sha-old', updatedAt: 10, status: 'deleted' },
+      'repo-a'
+    );
+    const origDelete = remote.deleteFile;
+    remote.deleteFile = async (cfg, path, sha) => {
+      await origDelete(cfg, path, sha);
+      await store.saveNote(
+        { path: 'one/recreate.md', content: 'recreated', sha: 'sha-old', updatedAt: 20, status: 'dirty' },
+        'repo-a'
+      );
+    };
+
+    const engine = createSyncEngine({ store, remote, now: () => 50 });
+    await engine.sync(repoA);
+    const note = await store.getNote('one/recreate.md', 'repo-a');
+    expect(note?.content).toBe('recreated');
+    expect(note?.sha).toBeUndefined();
+    expect(note?.status).toBe('local-only');
+  });
+
+  it('skips Step 3 pruning and marks summary.truncated when treeRes.truncated is true', async () => {
+    const store = createMemoryStore();
+    await store.saveNote(
+      { path: 'one/kept.md', content: 'hi', sha: 's1', updatedAt: 10, status: 'synced' },
+      'repo-a'
+    );
+    const engine = createSyncEngine({
+      store,
+      now: () => 100,
+      remote: {
+        fetchTree: async () => ({ sha: 't1', truncated: true, tree: [] }),
+        fetchBlob: async () => '',
+        fetchFile: async () => ({ content: '', sha: '' }),
+        putFile: async () => ({ sha: '' }),
+        deleteFile: async () => {},
+      },
+    });
+
+    const summary = await engine.sync(repoA);
+    expect(summary.truncated).toBe(true);
+    expect(summary.deleted).toBe(0);
+    expect(await store.getNote('one/kept.md', 'repo-a')).toBeDefined();
+  });
+
+  it('returns null from refreshNote if sync starts or local sha changes while fetching', async () => {
+    const store = createMemoryStore();
+    await store.saveNote(
+      { path: 'one/a.md', content: 'v1', sha: 'sha1', updatedAt: 10, status: 'synced' },
+      'repo-a'
+    );
+    let mode: 'sha-changed' | 'sync-started' = 'sha-changed';
+    let releaseSync: (() => void) | null = null;
+    const engine = createSyncEngine({
+      store,
+      now: () => 1000,
+      remote: {
+        fetchTree: async () => {
+          await new Promise<void>((resolve) => { releaseSync = resolve; });
+          return { sha: 't1', truncated: false, tree: [{ path: 'one/a.md', mode: '100644', sha: 'sha1', type: 'blob' }] };
+        },
+        fetchBlob: async () => 'v1',
+        fetchFile: async () => {
+          if (mode === 'sha-changed') {
+            await store.saveNote(
+              { path: 'one/a.md', content: 'v1-updated', sha: 'sha-newer', updatedAt: 20, status: 'synced' },
+              'repo-a'
+            );
+          } else {
+            void engine.sync(repoA);
+          }
+          return { content: 'v2-remote', sha: 'sha2' };
+        },
+        putFile: async () => ({ sha: 'sha2' }),
+        deleteFile: async () => {},
+      },
+    });
+
+    expect(await engine.refreshNote(repoA, 'one/a.md', { force: true })).toBeNull();
+
+    mode = 'sync-started';
+    await store.saveNote(
+      { path: 'one/a.md', content: 'v1', sha: 'sha1', updatedAt: 10, status: 'synced' },
+      'repo-a'
+    );
+    expect(await engine.refreshNote(repoA, 'one/a.md', { force: true })).toBeNull();
+    (releaseSync as (() => void) | null)?.();
+  });
+
+  it('preserves newer in-flight workspace meta edits across Step 1b and Step 2b', async () => {
+    const store = createMemoryStore();
+    const { remote, hooks } = createMockRemote({
+      '.zhiwu.json': { content: JSON.stringify({ version: 1, folderOrder: ['remote'], pinnedFolders: [], pinnedNotes: [], emptyFolders: [], updatedAt: 50 }), sha: 'meta-r1' },
+    });
+    await store.saveWorkspaceMetaRecord(
+      { meta: { version: 1, folderOrder: ['a'], pinnedFolders: [], pinnedNotes: [], emptyFolders: [], updatedAt: 100 }, sha: 'meta-r1', dirty: true },
+      'repo-a'
+    );
+    hooks.onPut = async (path) => {
+      if (path === '.zhiwu.json') {
+        await store.saveWorkspaceMetaRecord(
+          { meta: { version: 1, folderOrder: ['a', 'b'], pinnedFolders: [], pinnedNotes: [], emptyFolders: [], updatedAt: 200 }, sha: 'meta-r1', dirty: true },
+          'repo-a'
+        );
+      }
+    };
+
+    const engine = createSyncEngine({ store, remote, now: () => 300 });
+    await engine.sync(repoA);
+    const afterPush = await store.getWorkspaceMetaRecord('repo-a');
+    expect(afterPush?.dirty).toBe(true);
+    expect(afterPush?.meta.folderOrder).toEqual(['a', 'b']);
+
+    await store.saveWorkspaceMetaRecord(
+      { meta: { version: 1, folderOrder: ['a'], pinnedFolders: [], pinnedNotes: [], emptyFolders: [], updatedAt: 100 }, sha: 'old-sha', dirty: false },
+      'repo-a'
+    );
+    const origFetchBlob = remote.fetchBlob;
+    remote.fetchBlob = async (cfg, sha) => {
+      const res = await origFetchBlob(cfg, sha);
+      await store.saveWorkspaceMetaRecord(
+        { meta: { version: 1, folderOrder: ['local-new'], pinnedFolders: [], pinnedNotes: [], emptyFolders: [], updatedAt: 400 }, sha: 'old-sha', dirty: true },
+        'repo-a'
+      );
+      return res;
+    };
+    await engine.sync(repoA);
+    const afterPull = await store.getWorkspaceMetaRecord('repo-a');
+    expect(afterPull?.dirty).toBe(true);
+    expect(afterPull?.meta.folderOrder).toEqual(['local-new']);
+  });
+
+  it('appends local copy suffix after dotfiles instead of before the leading dot', async () => {
+    const store = createMemoryStore();
+    await store.saveNote(
+      {
+        path: 'src/.env',
+        content: 'LOCAL=1',
+        sha: 's1',
+        updatedAt: 10,
+        status: 'conflict',
+        conflictRemoteContent: 'REMOTE=1',
+        conflictRemoteSha: 's2',
+      },
+      'repo-a'
+    );
+    const engine = createSyncEngine({ store, now: () => 100 });
+    await engine.resolveConflict(repoA, 'src/.env', 'save-both');
+    expect((await store.getNote('src/.env (本地副本)', 'repo-a'))?.content).toBe('LOCAL=1');
+  });
+
+  it('preserves concurrent workspace metadata edits made in the same millisecond during Step 1b', async () => {
+    const store = createMemoryStore();
+    const t0 = 500;
+    await store.saveWorkspaceMetaRecord(
+      {
+        meta: { version: 1, folderOrder: ['a'], pinnedFolders: [], pinnedNotes: [], emptyFolders: [], updatedAt: t0 },
+        sha: 'meta-sha-0',
+        dirty: true,
+      },
+      'repo-a'
+    );
+    const remote: SyncRemoteRepo = {
+      async fetchTree() {
+        return { sha: 'tree-1', tree: [], truncated: false };
+      },
+      async fetchBlob() {
+        return '';
+      },
+      async fetchFile() {
+        return { content: '', sha: '' };
+      },
+      async putFile(_cfg, path) {
+        if (path === WORKSPACE_META_PATH) {
+          await store.saveWorkspaceMetaRecord(
+            {
+              meta: {
+                version: 1,
+                folderOrder: ['a', 'b'],
+                pinnedFolders: [],
+                pinnedNotes: [],
+                emptyFolders: [],
+                updatedAt: t0,
+              },
+              sha: 'meta-sha-0',
+              dirty: true,
+            },
+            'repo-a'
+          );
+        }
+        return { sha: 'meta-sha-1' };
+      },
+      async deleteFile() {},
+    };
+    const engine = createSyncEngine({ store, remote, now: () => t0 });
+    await engine.sync(repoA);
+    const after = await store.getWorkspaceMetaRecord('repo-a');
+    expect(after?.dirty).toBe(true);
+    expect(after?.meta.folderOrder).toEqual(['a', 'b']);
+  });
 });

@@ -87,6 +87,23 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     };
   }, []);
 
+  const findScrollableAncestor = (
+    target: EventTarget | null,
+    boundary: HTMLElement | null
+  ): HTMLElement | null => {
+    let cur = target instanceof HTMLElement ? target : null;
+    while (cur && cur !== boundary) {
+      if (cur.scrollHeight > cur.clientHeight + 1) {
+        const overflowY = window.getComputedStyle(cur).overflowY;
+        if (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') {
+          return cur;
+        }
+      }
+      cur = cur.parentElement;
+    }
+    return null;
+  };
+
   // 非 passive touchmove：在内容区顶部下拉关闭（或内容未超出无需滚动）时阻止原生滚动穿透到底层笔记
   useEffect(() => {
     const el = scrollRef.current;
@@ -96,7 +113,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       if (!d.active) return;
       const cy = e.touches[0]?.clientY ?? d.startY;
       const dy = cy - d.startY;
-      const canScroll = el.scrollHeight > el.clientHeight + 1;
+      const nested = !d.fromHandle ? findScrollableAncestor(e.target, el) : null;
+      if (nested && nested.scrollTop > 2) return;
+      const canScroll = el.scrollHeight > el.clientHeight + 1 || nested !== null;
 
       if (d.fromHandle || dy > 0 || !canScroll) {
         if (e.cancelable) e.preventDefault();
@@ -136,8 +155,13 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   };
 
   const handleTouchStart = (e: React.TouchEvent, fromHandle: boolean) => {
-    const scrollTop = scrollRef.current?.scrollTop ?? 0;
+    const el = scrollRef.current;
+    const scrollTop = el?.scrollTop ?? 0;
     if (!fromHandle && scrollTop > 2) return;
+    if (!fromHandle) {
+      const nested = findScrollableAncestor(e.target, el);
+      if (nested && nested.scrollTop > 2) return;
+    }
     y.stop();
     const cy = e.touches[0].clientY;
     dragRef.current = {
@@ -158,7 +182,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
     // 内容区本身可滚动且用户向上滑时，把控制权交还给内容区滚动
     const el = scrollRef.current;
-    if (!d.fromHandle && dy < 0 && el && el.scrollHeight > el.clientHeight + 1) {
+    const nested = !d.fromHandle ? findScrollableAncestor(e.target, el) : null;
+    const canScroll = (el && el.scrollHeight > el.clientHeight + 1) || nested !== null;
+    if (!d.fromHandle && dy < 0 && canScroll) {
       d.active = false;
       y.set(0);
       return;
@@ -200,6 +226,10 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       style={{ backgroundColor: backdropBg }}
       className="fixed inset-0 z-[60] flex items-end md:items-center justify-center md:p-4 touch-none"
       onClick={() => dismiss()}
+      onTouchStart={(e) => e.stopPropagation()}
+      onTouchMove={(e) => e.stopPropagation()}
+      onTouchEnd={(e) => e.stopPropagation()}
+      onTouchCancel={(e) => e.stopPropagation()}
     >
       <motion.div
         data-spirit-modal="true"
@@ -218,6 +248,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
           onTouchStart={(e) => handleTouchStart(e, true)}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
+          onTouchCancel={handleTouchEnd}
         >
           <div
             className="mx-auto w-11 h-[5px] rounded-full mb-2"
@@ -248,6 +279,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
           onTouchStart={(e) => handleTouchStart(e, false)}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
+          onTouchCancel={handleTouchEnd}
         >
           {children}
         </div>

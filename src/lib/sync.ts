@@ -163,7 +163,7 @@ export interface SyncEngineOptions {
 }
 
 export interface SyncEngine {
-  sync(config: GitHubConfig, onProgress?: (msg: string) => void): Promise<SyncSummary>;
+  sync(config: GitHubConfig, onProgress?: (msg: string) => void): Promise<SyncSummary & { truncated?: boolean }>;
   refreshNote(
     config: GitHubConfig,
     path: string,
@@ -209,8 +209,14 @@ function isNotFoundStatus(err: unknown): boolean {
   return err instanceof GitHubError && err.status === 404;
 }
 
+function hasWorkspaceMetaChanged(latest: WorkspaceMeta, baseline: WorkspaceMeta): boolean {
+  return latest.updatedAt > baseline.updatedAt || JSON.stringify(latest) !== JSON.stringify(baseline);
+}
+
 function buildLocalCopyPath(path: string): string {
-  return /\.[^./]+$/.test(path)
+  const baseName = path.split('/').pop() || path;
+  const hasExt = /.+\.[^./]+$/.test(baseName);
+  return hasExt
     ? path.replace(/(\.[^./]+)$/, ' (本地副本)$1')
     : `${path} (本地副本)`;
 }
@@ -317,10 +323,10 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
     config: GitHubConfig,
     namespace: string,
     onProgress?: (msg: string) => void
-  ): Promise<SyncSummary> {
+  ): Promise<SyncSummary & { truncated?: boolean }> {
     const repoMode: RepoMode = config.repoMode || 'notes';
 
-    const summary: SyncSummary = {
+    const summary: SyncSummary & { truncated?: boolean } = {
       pulled: 0,
       pushed: 0,
       deleted: 0,
@@ -380,8 +386,19 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
               }
             }
           }
-          await store.removeNoteRecord(note.path, namespace);
-          localMap.delete(note.path);
+          const latestLocal = await store.getNote(note.path, namespace);
+          if (!latestLocal || latestLocal.status === 'deleted') {
+            await store.removeNoteRecord(note.path, namespace);
+            localMap.delete(note.path);
+          } else {
+            const recreated: NoteRecord = {
+              ...latestLocal,
+              sha: undefined,
+              status: 'local-only',
+            };
+            await store.saveNote(recreated, namespace);
+            localMap.set(note.path, recreated);
+          }
           continue;
         }
 
@@ -471,7 +488,8 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
       let localMetaRecord = await store.getWorkspaceMetaRecord(namespace);
       if (localMetaRecord?.dirty && repoMode === 'notes') {
         onProgress?.('同步目录配置...');
-        const serialized = JSON.stringify(localMetaRecord.meta, null, 2) + '\n';
+        const pushedMeta = localMetaRecord.meta;
+        const serialized = JSON.stringify(pushedMeta, null, 2) + '\n';
         try {
           const res = await remote.putFile(
             config,
@@ -479,7 +497,12 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
             serialized,
             localMetaRecord.sha
           );
-          localMetaRecord = { meta: localMetaRecord.meta, sha: res.sha, dirty: false };
+          const latestMeta = await store.getWorkspaceMetaRecord(namespace);
+          if (latestMeta && hasWorkspaceMetaChanged(latestMeta.meta, pushedMeta)) {
+            localMetaRecord = { meta: latestMeta.meta, sha: res.sha, dirty: true };
+          } else {
+            localMetaRecord = { meta: pushedMeta, sha: res.sha, dirty: false };
+          }
           await store.saveWorkspaceMetaRecord(localMetaRecord, namespace);
           summary.pushed++;
         } catch (err) {
@@ -487,9 +510,14 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
             try {
               const remoteFile = await remote.fetchFile(config, WORKSPACE_META_PATH);
               const remoteMeta = normalizeWorkspaceMeta(JSON.parse(remoteFile.content));
+              const latestBeforeMerge = await store.getWorkspaceMetaRecord(namespace);
+              const candidateMeta =
+                latestBeforeMerge && hasWorkspaceMetaChanged(latestBeforeMerge.meta, pushedMeta)
+                  ? latestBeforeMerge.meta
+                  : pushedMeta;
               const winner =
-                localMetaRecord.meta.updatedAt >= remoteMeta.updatedAt
-                  ? localMetaRecord.meta
+                candidateMeta.updatedAt >= remoteMeta.updatedAt
+                  ? candidateMeta
                   : remoteMeta;
               const res = await remote.putFile(
                 config,
@@ -497,7 +525,12 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
                 JSON.stringify(winner, null, 2) + '\n',
                 remoteFile.sha
               );
-              localMetaRecord = { meta: winner, sha: res.sha, dirty: false };
+              const latestAfterMerge = await store.getWorkspaceMetaRecord(namespace);
+              if (latestAfterMerge && hasWorkspaceMetaChanged(latestAfterMerge.meta, candidateMeta)) {
+                localMetaRecord = { meta: latestAfterMerge.meta, sha: res.sha, dirty: true };
+              } else {
+                localMetaRecord = { meta: winner, sha: res.sha, dirty: false };
+              }
               await store.saveWorkspaceMetaRecord(localMetaRecord, namespace);
               summary.metaUpdated = true;
             } catch {
@@ -510,6 +543,9 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
       // Step 2: Fetch latest remote tree and diff by SHA
       onProgress?.('检查云端更新...');
       const treeRes = await remote.fetchTree(config);
+      if (treeRes.truncated) {
+        summary.truncated = true;
+      }
       const remoteBlobs = treeRes.tree.filter(
         (item) => item.type === 'blob' && isNoteFile(item.path, repoMode, item.size)
       );
@@ -523,15 +559,18 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
         try {
           const rawContent = await remote.fetchBlob(config, remoteMetaBlob.sha);
           const parsed = normalizeWorkspaceMeta(JSON.parse(rawContent));
-          await store.saveWorkspaceMetaRecord(
-            {
-              meta: parsed,
-              sha: remoteMetaBlob.sha,
-              dirty: false,
-            },
-            namespace
-          );
-          summary.metaUpdated = true;
+          const latestMeta = await store.getWorkspaceMetaRecord(namespace);
+          if (!latestMeta?.dirty) {
+            await store.saveWorkspaceMetaRecord(
+              {
+                meta: parsed,
+                sha: remoteMetaBlob.sha,
+                dirty: false,
+              },
+              namespace
+            );
+            summary.metaUpdated = true;
+          }
         } catch {
           // Ignore malformed .zhiwu.json
         }
@@ -590,12 +629,14 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
       }
 
       // Step 3: Remove locally-cached synced files that no longer exist on GitHub
-      for (const [path, note] of localMap.entries()) {
-        if (note.status === 'synced' && !remotePaths.has(path)) {
-          const latestLocal = await store.getNote(path, namespace);
-          if (latestLocal && latestLocal.status !== 'synced') continue;
-          await store.removeNoteRecord(path, namespace);
-          summary.deleted++;
+      if (!treeRes.truncated) {
+        for (const [path, note] of localMap.entries()) {
+          if (note.status === 'synced' && !remotePaths.has(path)) {
+            const latestLocal = await store.getNote(path, namespace);
+            if (latestLocal && latestLocal.status !== 'synced') continue;
+            await store.removeNoteRecord(path, namespace);
+            summary.deleted++;
+          }
         }
       }
 
@@ -636,8 +677,11 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
     noteCheckTimes.set(cacheKey, now());
     if (remoteFile.sha === local.sha) return null;
 
+    if (inFlightNamespaces.has(namespace)) return null;
     const fresh = await store.getNote(path, namespace);
-    if (!fresh || fresh.status === 'deleted' || fresh.sha === remoteFile.sha) return null;
+    if (!fresh || fresh.status === 'deleted' || fresh.sha !== local.sha || fresh.sha === remoteFile.sha) {
+      return null;
+    }
 
     const { next } = reconcileRemoteUpdate(
       fresh,

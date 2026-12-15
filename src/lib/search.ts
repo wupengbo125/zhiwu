@@ -219,7 +219,7 @@ export function highlightHtmlMatches(
   if (!q || !html) return { html, count: 0 };
 
   const lowerQuery = q.toLowerCase();
-  const parts = html.split(/(<[^>]+>)/g);
+  const parts = html.split(/(<(?:[^>"']|"[^"]*"|'[^']*')*>)/g);
   let count = 0;
   let skipDepth = 0;
   let skipMetaDivDepth = 0;

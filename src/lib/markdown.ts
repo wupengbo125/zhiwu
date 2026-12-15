@@ -205,13 +205,19 @@ function mapLinesOutsideFences(md: string, transform: (line: string) => string):
 
   return lines
     .map((line) => {
-      const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/);
+      const fenceMatch = line.match(/^\s*(`{3,}|~{3,})(.*)$/);
       if (fenceMatch) {
         const marker = fenceMatch[1];
+        const rest = fenceMatch[2];
         if (!fenceChar) {
+          if (marker[0] === '`' && rest.includes('`')) {
+            return transform(line);
+          }
           fenceChar = marker[0] as '`' | '~';
           fenceLen = marker.length;
-        } else if (marker[0] === fenceChar && marker.length >= fenceLen) {
+          return line;
+        }
+        if (marker[0] === fenceChar && marker.length >= fenceLen && rest.trim() === '') {
           fenceChar = null;
           fenceLen = 0;
         }
@@ -292,21 +298,48 @@ export function getCodeLanguageLabel(path: string): string {
 /**
  * Extract H1-H3 headings for Table of Contents outline (skipping fenced code blocks).
  */
+function sanitizeForHeadings(html: string): string {
+  return typeof DOMPurify.sanitize === 'function'
+    ? sanitizeHtml(html)
+    : html.replace(/<(script|style|iframe|object|embed)\b[\s\S]*?<\/\1>/gi, '');
+}
+
+function transformTopLevelHeadings(
+  safeHtml: string,
+  onHeading: (level: number, inner: string, text: string, id: string) => string
+): string {
+  let hIdx = 0;
+  let containerDepth = 0;
+  return safeHtml
+    .split(/(<\/?(?:blockquote|li)\b[^>]*>)/gi)
+    .map((part) => {
+      if (/^<(?:blockquote|li)\b/i.test(part)) {
+        containerDepth++;
+        return part;
+      }
+      if (/^<\/(?:blockquote|li)\b/i.test(part)) {
+        if (containerDepth > 0) containerDepth--;
+        return part;
+      }
+      if (containerDepth > 0) return part;
+      return part.replace(/<h([1-3])>([\s\S]*?)<\/h\1>/gi, (match, level: string, inner: string) => {
+        const text = inner.replace(/<[^>]+>/g, '').trim();
+        if (!text) return match;
+        const id = `zhiwu-h-${hIdx++}`;
+        return onHeading(Number(level), inner, text, id);
+      });
+    })
+    .join('');
+}
+
 export function extractHeadings(md: string): HeadingItem[] {
   const items: HeadingItem[] = [];
-  let idx = 0;
   const { body } = parseNoteFrontmatter(md || '');
-
-  mapLinesOutsideFences(body, (line) => {
-    const match = line.match(/^\s{0,3}(#{1,3})\s+(.+?)\s*#*$/);
-    if (match) {
-      const level = match[1].length;
-      const text = match[2].replace(/[*_`~[\]]/g, '').trim();
-      if (text) {
-        items.push({ id: `zhiwu-h-${idx++}`, text, level });
-      }
-    }
-    return line;
+  const raw = marked.parse(preprocessHighlights(body), { async: false }) as string;
+  const safe = sanitizeForHeadings(raw);
+  transformTopLevelHeadings(safe, (level, _inner, text, id) => {
+    items.push({ id, text, level });
+    return '';
   });
   return items;
 }
@@ -325,27 +358,10 @@ export function renderMarkdown(md: string): string {
   const raw = marked.parse(preprocessed, { async: false }) as string;
   let safe = sanitizeHtml(raw);
 
-  // Only assign TOC IDs to top-level headings (matching extractHeadings), skipping <blockquote> and <li>
-  let hIdx = 0;
-  let containerDepth = 0;
-  safe = safe
-    .split(/(<\/?(?:blockquote|li)\b[^>]*>)/gi)
-    .map((part) => {
-      if (/^<(?:blockquote|li)\b/i.test(part)) {
-        containerDepth++;
-        return part;
-      }
-      if (/^<\/(?:blockquote|li)\b/i.test(part)) {
-        if (containerDepth > 0) containerDepth--;
-        return part;
-      }
-      if (containerDepth > 0) return part;
-      return part.replace(/<h([1-3])>([\s\S]*?)<\/h\1>/gi, (_m, level: string, inner: string) => {
-        const id = `zhiwu-h-${hIdx++}`;
-        return `<h${level} id="${id}">${inner}</h${level}>`;
-      });
-    })
-    .join('');
+  safe = transformTopLevelHeadings(
+    safe,
+    (level, inner, _text, id) => `<h${level} id="${id}">${inner}</h${level}>`
+  );
 
   let taskIdx = 0;
   safe = safe.replace(
@@ -417,7 +433,7 @@ export function toggleMarkdownTask(md: string, targetIndex: number): string {
   const { frontmatter, body } = parseNoteFrontmatter(md || '');
   let idx = 0;
   const toggledBody = mapLinesOutsideFences(body, (line) => {
-    const match = line.match(/^(\s*(?:>\s*)*(?:[-*+]|\d+\.)\s+\[)([ xX])(\])(.*)$/);
+    const match = line.match(/^(\s*(?:>\s*)*(?:[-*+]|\d+\.)\s+\[)([ xX])(\])(\s+.*)$/);
     if (!match) return line;
     if (idx++ !== targetIndex) return line;
     const next = match[2] === ' ' ? 'x' : ' ';

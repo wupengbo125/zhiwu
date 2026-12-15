@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
@@ -83,7 +83,38 @@ const RepoAccordionCard: React.FC<RepoCardEditorProps> = ({
   const [saving, setSaving] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [overwriting, setOverwriting] = useState(false);
+  const [activating, setActivating] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    setLabel(initial.label || '');
+    setRepo(initial.repo || '');
+    setBranch(initial.branch || 'main');
+    setToken(initial.token || '');
+    setRepoMode(initial.repoMode || 'notes');
+  }, [initial.id, initial.label, initial.repo, initial.branch, initial.token, initial.repoMode]);
+
+  useEffect(() => {
+    if (!expanded) {
+      setLabel(initial.label || '');
+      setRepo(initial.repo || '');
+      setBranch(initial.branch || 'main');
+      setToken(initial.token || '');
+      setRepoMode(initial.repoMode || 'notes');
+      setConfirmRemove(false);
+      setFeedback(null);
+    }
+  }, [expanded, initial.label, initial.repo, initial.branch, initial.token, initial.repoMode]);
+
+  const busy = saving || testing || overwriting || activating || deleting;
+
+  const headerRepo = normalizeRepoInput(initial.repo || '');
+  const headerShortName = headerRepo.includes('/') ? headerRepo.split('/').pop() : '';
+  const headerDisplayName =
+    (initial.label || '').trim() || headerShortName || (isNew ? '新 GitHub 仓库' : '未命名仓库');
+  const headerMode: RepoMode = initial.repoMode || 'notes';
+  const headerBranch = (initial.branch || '').trim();
 
   const cleanedForDisplay = normalizeRepoInput(repo);
   const repoShortName = cleanedForDisplay.includes('/') ? cleanedForDisplay.split('/').pop() : '';
@@ -137,7 +168,8 @@ const RepoAccordionCard: React.FC<RepoCardEditorProps> = ({
         token: token.trim(),
         repoMode,
       };
-      await defaultRepoRegistry.verifyConnection(nextCfg);
+      const info = await defaultRepoRegistry.verifyConnection(nextCfg);
+      nextCfg.branch = branch.trim() || info.defaultBranch || 'main';
       await onSave(nextCfg, true);
       setFeedback({ type: 'ok', text: '已保存并完成同步' });
     } catch (err) {
@@ -170,10 +202,10 @@ const RepoAccordionCard: React.FC<RepoCardEditorProps> = ({
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 min-w-0">
               <span className="text-[14px] font-semibold text-paper-ink truncate">
-                {displayName}
+                {headerDisplayName}
               </span>
               <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-paper-sub text-[10px] font-medium text-paper-muted shrink-0">
-                {repoMode === 'code' ? (
+                {headerMode === 'code' ? (
                   <>
                     <Code2 className="w-2.5 h-2.5" />
                     <span>代码</span>
@@ -187,8 +219,8 @@ const RepoAccordionCard: React.FC<RepoCardEditorProps> = ({
               </span>
             </div>
             <div className="text-[11.5px] text-paper-muted truncate mt-0.5">
-              {normalizeRepoInput(repo) || '点击填写仓库信息'}
-              {branch.trim() ? ` · ${branch.trim()}` : ''}
+              {headerRepo || '点击填写仓库信息'}
+              {headerBranch ? ` · ${headerBranch}` : ''}
             </div>
           </div>
         </div>
@@ -297,14 +329,14 @@ const RepoAccordionCard: React.FC<RepoCardEditorProps> = ({
             <button
               type="button"
               onClick={handleTest}
-              disabled={testing || saving}
+              disabled={busy}
               className="px-3.5 py-2 rounded-full bg-paper-sub text-paper-ink text-xs font-semibold hover:bg-paper-sub disabled:opacity-50"
             >
               {testing ? '测试中...' : '测试连接'}
             </button>
             <button
               type="submit"
-              disabled={saving || testing}
+              disabled={busy}
               className="btn-primary flex-1 flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold disabled:opacity-50"
             >
               {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
@@ -316,10 +348,24 @@ const RepoAccordionCard: React.FC<RepoCardEditorProps> = ({
             {!isNew && !isActive && onActivate ? (
               <button
                 type="button"
-                onClick={onActivate}
-                className="text-xs font-medium text-paper-ink hover:underline py-1"
+                disabled={busy}
+                onClick={async () => {
+                  setFeedback(null);
+                  setActivating(true);
+                  try {
+                    await onActivate();
+                  } catch (err) {
+                    setFeedback({
+                      type: 'err',
+                      text: err instanceof Error ? err.message : '切换仓库失败',
+                    });
+                  } finally {
+                    setActivating(false);
+                  }
+                }}
+                className="text-xs font-medium text-paper-ink hover:underline py-1 disabled:opacity-50"
               >
-                切换到此仓库
+                {activating ? '切换中...' : '切换到此仓库'}
               </button>
             ) : (
               <span className="text-[11px] text-paper-muted">
@@ -330,8 +376,9 @@ const RepoAccordionCard: React.FC<RepoCardEditorProps> = ({
             {isNew && onCancelNew ? (
               <button
                 type="button"
+                disabled={busy}
                 onClick={onCancelNew}
-                className="text-xs font-medium text-paper-muted hover:text-paper-ink py-1 shrink-0"
+                className="text-xs font-medium text-paper-muted hover:text-paper-ink py-1 shrink-0 disabled:opacity-50"
               >
                 取消
               </button>
@@ -340,7 +387,7 @@ const RepoAccordionCard: React.FC<RepoCardEditorProps> = ({
                 {onOverwriteLocal && (
                   <button
                     type="button"
-                    disabled={overwriting}
+                    disabled={busy}
                     onClick={async () => {
                       if (
                         !window.confirm(
@@ -369,19 +416,35 @@ const RepoAccordionCard: React.FC<RepoCardEditorProps> = ({
                 {onDelete && (
                   <button
                     type="button"
-                    onClick={() => {
+                    disabled={busy}
+                    onClick={async () => {
                       if (!confirmRemove) {
                         setConfirmRemove(true);
                       } else {
-                        void onDelete();
+                        setFeedback(null);
+                        setDeleting(true);
+                        try {
+                          await onDelete();
+                        } catch (err) {
+                          setFeedback({
+                            type: 'err',
+                            text: err instanceof Error ? err.message : '移除仓库失败',
+                          });
+                        } finally {
+                          setDeleting(false);
+                        }
                       }
                     }}
-                    className={`inline-flex items-center gap-1 text-xs font-medium py-1 transition ${
+                    className={`inline-flex items-center gap-1 text-xs font-medium py-1 disabled:opacity-50 transition ${
                       confirmRemove ? 'text-red-600 font-semibold' : 'text-paper-muted hover:text-red-500'
                     }`}
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>{confirmRemove ? '再点确认移除' : '移除'}</span>
+                    {deleting ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="w-3.5 h-3.5" />
+                    )}
+                    <span>{deleting ? '移除中...' : confirmRemove ? '再点确认移除' : '移除'}</span>
                   </button>
                 )}
               </div>

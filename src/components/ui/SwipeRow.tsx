@@ -233,7 +233,18 @@ export const SwipeRow: React.FC<SwipeRowProps> = ({
         gestureRef.current.moved = false;
       }, 60);
     }
-    if (g.locked !== 'horizontal') return;
+    if (g.locked !== 'horizontal') {
+      const target = isOpen ? -revealWidth : 0;
+      if (Math.abs(x.get() - target) > 0.5) {
+        animate(x, target, {
+          type: 'spring',
+          stiffness: 600,
+          damping: 32,
+          mass: 0.68,
+        });
+      }
+      return;
+    }
 
     const cur = x.get();
     const dx = cur - g.baseX;

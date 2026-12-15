@@ -67,7 +67,7 @@ export const SpringPopover: React.FC<SpringPopoverProps> = ({
       const offsetY = Math.round(anchorCenterY - popoverBottomY);
       originY = `calc(100% + ${offsetY}px)`;
     } else {
-      top = Math.min(vh - estimatedHeight - 16, anchor.bottom + 6);
+      top = Math.max(12, Math.min(vh - estimatedHeight - 16, anchor.bottom + 6));
       const offsetY = Math.round(anchorCenterY - top);
       originY = `${offsetY}px`;
     }
@@ -84,11 +84,10 @@ export const SpringPopover: React.FC<SpringPopoverProps> = ({
           transition={{ duration: 0.11 }}
           className="fixed inset-0 z-[70] bg-transparent"
           onClick={onClose}
-          onTouchStart={(e) => {
-            if (e.target === e.currentTarget) {
-              e.stopPropagation();
-            }
-          }}
+          onTouchStart={(e) => e.stopPropagation()}
+          onTouchMove={(e) => e.stopPropagation()}
+          onTouchEnd={(e) => e.stopPropagation()}
+          onTouchCancel={(e) => e.stopPropagation()}
         >
           <motion.div
             key="popover-card"
@@ -123,7 +122,7 @@ export const SpringPopover: React.FC<SpringPopoverProps> = ({
               transformOrigin: `${originX} ${originY}`,
             }}
             onClick={(e) => e.stopPropagation()}
-            className="zhiwu-liquid-glass rounded-[28px] overflow-hidden"
+            className="zhiwu-liquid-glass rounded-[28px] overflow-x-hidden overflow-y-auto max-h-[calc(100dvh-24px)]"
           >
             {children}
           </motion.div>

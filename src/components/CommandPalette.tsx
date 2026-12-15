@@ -21,10 +21,24 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const navigatedByKeyboardRef = useRef(false);
 
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [onClose]);
 
   const visibleNotes = useMemo(
     () => notes.filter((n) => n.status !== 'deleted'),
@@ -53,14 +67,22 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     setActiveIndex(0);
   }, [query]);
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') {
-      onClose();
-    } else if (e.key === 'ArrowDown') {
+  useEffect(() => {
+    if (navigatedByKeyboardRef.current) {
+      navigatedByKeyboardRef.current = false;
+      itemRefs.current[activeIndex]?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [activeIndex]);
+
+  const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === 'ArrowDown') {
       e.preventDefault();
+      navigatedByKeyboardRef.current = true;
       setActiveIndex((i) => Math.min(i + 1, Math.max(0, results.length - 1)));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
+      navigatedByKeyboardRef.current = true;
       setActiveIndex((i) => Math.max(0, i - 1));
     } else if (e.key === 'Enter') {
       e.preventDefault();
@@ -74,6 +96,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     }
   };
 
+  const trimmedQuery = query.trim();
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4 bg-black/45 backdrop-blur-[2px]"
@@ -82,7 +106,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       <div
         className="w-full max-w-lg rounded-2xl panel-card overflow-hidden"
         onClick={(e) => e.stopPropagation()}
-        onKeyDown={handleKeyDown}
       >
         <div className="flex items-center gap-2.5 px-4 py-3 border-b border-paper-border">
           <Search className="w-4 h-4 text-paper-muted shrink-0" />
@@ -91,6 +114,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={handleInputKeyDown}
             placeholder="快速跳转笔记，或输入新标题回车直接创建..."
             className="flex-1 bg-transparent text-sm text-paper-ink placeholder:text-paper-muted focus:outline-none"
           />
@@ -106,21 +130,25 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
         <div className="max-h-[52vh] overflow-y-auto p-2 space-y-0.5">
           {results.length === 0 ? (
-            <button
-              type="button"
-              onClick={() => {
-                if (query.trim()) {
-                  onCreateNoteWithName(query.trim());
+            trimmedQuery ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onCreateNoteWithName(trimmedQuery);
                   onClose();
-                }
-              }}
-              className="w-full flex items-center gap-2.5 px-3 py-3 rounded-xl text-left text-sm bg-paper-accentSoft text-paper-ink hover:opacity-90"
-            >
-              <Plus className="w-4 h-4 text-paper-accent shrink-0" />
-              <span>
-                新建笔记：<b>{query.trim()}</b>
-              </span>
-            </button>
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-3 rounded-xl text-left text-sm bg-paper-accentSoft text-paper-ink hover:opacity-90"
+              >
+                <Plus className="w-4 h-4 text-paper-accent shrink-0" />
+                <span>
+                  新建笔记：<b>{trimmedQuery}</b>
+                </span>
+              </button>
+            ) : (
+              <div className="px-3 py-6 text-center text-xs text-paper-muted">
+                暂无笔记，输入标题后回车即可新建
+              </div>
+            )
           ) : (
             results.map((note, idx) => {
               const isSelected = idx === activeIndex;
@@ -128,6 +156,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               return (
                 <button
                   key={note.path}
+                  ref={(el) => {
+                    itemRefs.current[idx] = el;
+                  }}
                   type="button"
                   onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => {

@@ -230,4 +230,23 @@ describe('WorkspaceStore', () => {
     expect(normalizeNotePath('.secret', 'notes')).toBe('one/secret.md');
     expect(buildFolderTree([], ['/'], [], [])).toEqual([]);
   });
+  it('preserves existing note in renameNote if saving moved target fails', async () => {
+    const base = createMemoryStore();
+    const store: SyncLocalStore = {
+      ...base,
+      async saveNote(note, ns) {
+        if (note.path === 'one/dest.md') throw new Error('disk full');
+        return base.saveNote(note, ns);
+      },
+    };
+    const ws = createWorkspaceStore({ store, now: () => 500 });
+    await base.saveNote(
+      { path: 'one/src.md', content: 'important', sha: 'sha-1', updatedAt: 100, status: 'synced' },
+      'ns1'
+    );
+
+    await expect(ws.renameNote('ns1', 'one/src.md', 'one/dest.md')).rejects.toThrow('disk full');
+    expect((await base.getNote('one/src.md', 'ns1'))?.status).toBe('synced');
+    expect(await base.getNote('one/dest.md', 'ns1')).toBeUndefined();
+  });
 });

@@ -257,11 +257,15 @@ export const Editor: React.FC<EditorProps> = ({
     setFindOpen(false);
     setFindQuery('');
     setActiveFindIndex(0);
-    if (shouldFocusHit && textareaRef.current) {
-      const ta = textareaRef.current;
-      requestAnimationFrame(() => ta.focus());
+    if (shouldFocusHit) {
+      const activeHit = writeFindMatchesRef.current[activeFindIndex];
+      const targetEl =
+        activeHit?.target === 'title' ? titleInputRef.current : textareaRef.current;
+      if (targetEl) {
+        requestAnimationFrame(() => targetEl.focus());
+      }
     }
-  }, [mode]);
+  }, [mode, activeFindIndex]);
 
   useEffect(() => {
     if (!externalFindQuery) {
@@ -293,13 +297,34 @@ export const Editor: React.FC<EditorProps> = ({
 
   const isCode = note ? isCodeFile(note.path) : false;
   const isEditing = mode === 'write' || mode === 'split';
+  const isEditingRef = useRef(isEditing);
+  isEditingRef.current = isEditing;
   const isMobileWrite = isMobile && mode === 'write' && !!note;
-  const showTitleInput = useMemo(() => {
-    if (!note || isCode) return false;
-    const strippedBody = parseNoteFrontmatter(note.content).body;
-    if (strippedBody.trim() === '') return true;
-    return splitTitleAndBody(note.content).title.length > 0;
-  }, [note, isCode]);
+  const latchedShowTitleInputRef = useRef<{
+    path: string | null;
+    isEditing: boolean;
+    isCode: boolean;
+    value: boolean;
+  }>({ path: null, isEditing: false, isCode: false, value: false });
+  const showTitleInput = (() => {
+    const curPath = note?.path ?? null;
+    const prev = latchedShowTitleInputRef.current;
+    if (isEditing && prev.isEditing && prev.path === curPath && prev.isCode === isCode) {
+      return prev.value;
+    }
+    const next =
+      !note || isCode
+        ? false
+        : parseNoteFrontmatter(note.content).body.trim() === '' ||
+          splitTitleAndBody(note.content).title.length > 0;
+    latchedShowTitleInputRef.current = {
+      path: curPath,
+      isEditing,
+      isCode,
+      value: next,
+    };
+    return next;
+  })();
 
   // 移动端阅读态：正文存在 <h1> 时，首屏隐藏顶栏重复标题，滚动越过 <h1> 后平滑淡入
   useEffect(() => {
@@ -394,6 +419,10 @@ export const Editor: React.FC<EditorProps> = ({
 
   // Initialize uncontrolled DOM inputs ONLY when note.path changes or entering edit mode
   useEffect(() => {
+    if (splitDebounceRef.current) {
+      window.clearTimeout(splitDebounceRef.current);
+      splitDebounceRef.current = null;
+    }
     setIsRenaming(false);
     setActionSheetOpen(false);
     setSplitPreviewContent(null);
@@ -401,6 +430,10 @@ export const Editor: React.FC<EditorProps> = ({
 
   const syncDomFromContent = useCallback(
     (content: string, codeMode: boolean) => {
+      if (splitDebounceRef.current) {
+        window.clearTimeout(splitDebounceRef.current);
+        splitDebounceRef.current = null;
+      }
       const fm = codeMode ? null : parseNoteFrontmatter(content).frontmatter;
       const { title, body } = codeMode ? { title: '', body: content } : splitTitleAndBody(content);
       draftFrontmatterRef.current = fm;
@@ -702,14 +735,24 @@ export const Editor: React.FC<EditorProps> = ({
     setDraftRevision((r) => r + 1);
     if (mode === 'split') {
       if (splitDebounceRef.current) window.clearTimeout(splitDebounceRef.current);
+      const targetPath = activeNotePathRef.current;
       splitDebounceRef.current = window.setTimeout(() => {
+        splitDebounceRef.current = null;
+        if (activeNotePathRef.current !== targetPath) return;
         setSplitPreviewContent(full);
       }, 220);
     }
   }, [getCurrentDraftFullContent, mode]);
 
   useEffect(() => {
-    if (mode === 'split' && note) {
+    if (mode !== 'split') {
+      if (splitDebounceRef.current) {
+        window.clearTimeout(splitDebounceRef.current);
+        splitDebounceRef.current = null;
+      }
+      return;
+    }
+    if (note) {
       setSplitPreviewContent(getCurrentDraftFullContent());
     }
   }, [mode, note?.path, getCurrentDraftFullContent]);
@@ -754,9 +797,21 @@ export const Editor: React.FC<EditorProps> = ({
 
   const writeFindMatches = useMemo(() => {
     if (mode !== 'write' || !activeFindQuery) return [];
-    const currentText = textareaRef.current?.value ?? previewSourceContent;
-    return findTextMatches(currentText, activeFindQuery);
-  }, [mode, activeFindQuery, previewSourceContent, draftRevision]);
+    const titleText =
+      !isCode && showTitleInput ? (titleInputRef.current?.value ?? draftTitleRef.current) : '';
+    const bodyText = textareaRef.current?.value ?? draftBodyRef.current;
+    const titleMatches = titleText
+      ? findTextMatches(titleText, activeFindQuery).map((m) => ({
+          ...m,
+          target: 'title' as const,
+        }))
+      : [];
+    const bodyMatches = findTextMatches(bodyText, activeFindQuery).map((m) => ({
+      ...m,
+      target: 'body' as const,
+    }));
+    return [...titleMatches, ...bodyMatches];
+  }, [mode, activeFindQuery, isCode, showTitleInput, previewSourceContent, draftRevision]);
 
   const totalFindMatches =
     mode === 'write'
@@ -805,8 +860,16 @@ export const Editor: React.FC<EditorProps> = ({
     const matches = writeFindMatchesRef.current;
     if (matches.length === 0) return;
     const hit = matches[activeFindIndex];
+    if (!hit) return;
+    if (hit.target === 'title') {
+      const titleEl = titleInputRef.current;
+      if (!titleEl || document.activeElement === titleEl) return;
+      titleEl.setSelectionRange(hit.start, hit.end);
+      titleEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      return;
+    }
     const ta = textareaRef.current;
-    if (!hit || !ta) return;
+    if (!ta) return;
     if (document.activeElement === ta) return;
     // 更新选区并滚动到匹配行，但不抢走查找框焦点，避免连按 Enter 误删正文
     ta.setSelectionRange(hit.start, hit.end);
@@ -863,13 +926,19 @@ export const Editor: React.FC<EditorProps> = ({
   ) => {
     const el = textareaRef.current;
     if (!el) return;
+    const wasFocused = document.activeElement === el;
     el.value = nextValue;
     draftBodyRef.current = nextValue;
-    markDraftDirty();
-    requestAnimationFrame(() => {
-      el.focus();
+    if (wasFocused) {
       el.setSelectionRange(selStart, selEnd);
-    });
+    }
+    markDraftDirty();
+    if (!wasFocused) {
+      requestAnimationFrame(() => {
+        el.focus();
+        el.setSelectionRange(selStart, selEnd);
+      });
+    }
   };
 
   // Line-start prefix toggle/apply (## , - , 1. , - [ ] , > ) — zero placeholder text,
@@ -915,6 +984,7 @@ export const Editor: React.FC<EditorProps> = ({
       onToast('请先在设置里连接 GitHub 仓库后再传图');
       return;
     }
+    const targetPath = note.path;
     setUploadingImage(true);
     try {
       const base64 = await fileToBase64(file);
@@ -928,8 +998,18 @@ export const Editor: React.FC<EditorProps> = ({
       ).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`;
       const assetPath = `assets/img-${stamp}.${ext}`;
       await uploadBinaryToGitHub(githubConfig, assetPath, base64);
-      wrapSelection(`![](${assetPath})\n`);
-      onToast('图片已存进仓库');
+      const markdownImg = `![](${assetPath})\n`;
+      if (activeNotePathRef.current === targetPath && isEditingRef.current) {
+        wrapSelection(markdownImg);
+        onToast('图片已存进仓库');
+      } else {
+        try {
+          await navigator.clipboard.writeText(markdownImg.trim());
+          onToast('已切离原笔记，图片链接已复制到剪贴板');
+        } catch {
+          onToast(`图片已存进仓库：${assetPath}`);
+        }
+      }
     } catch (err) {
       onToast(err instanceof Error ? `图片上传失败：${err.message}` : '图片上传失败');
     } finally {
@@ -1005,9 +1085,10 @@ export const Editor: React.FC<EditorProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${getNoteDisplayTitle(note.path, contentToSave)}.md`;
+    const baseName = getNoteDisplayTitle(note.path, contentToSave);
+    a.download = isCode ? baseName : `${baseName}.md`;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const startRename = () => {
@@ -1171,7 +1252,7 @@ export const Editor: React.FC<EditorProps> = ({
                   value={draftPath}
                   onChange={(e) => setDraftPath(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') commitRename();
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) commitRename();
                     if (e.key === 'Escape') setIsRenaming(false);
                   }}
                   onBlur={commitRename}
@@ -1285,7 +1366,7 @@ export const Editor: React.FC<EditorProps> = ({
                 value={draftPath}
                 onChange={(e) => setDraftPath(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') commitRename();
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) commitRename();
                   if (e.key === 'Escape') setIsRenaming(false);
                 }}
                 onBlur={commitRename}
@@ -1888,6 +1969,9 @@ export const Editor: React.FC<EditorProps> = ({
             onDoubleClick={(e) => {
               if (mode !== 'read') return;
               if (performance.now() - lastTouchDoubleTapAtRef.current < 500) return;
+              if ((e.target as HTMLElement | null)?.closest('a, button, input, [data-copy-code="1"]')) {
+                return;
+              }
               enterEditAtPoint(e.target as HTMLElement | null, e.clientX, e.clientY);
             }}
           >
