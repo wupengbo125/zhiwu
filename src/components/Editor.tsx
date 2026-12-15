@@ -204,6 +204,7 @@ export const Editor: React.FC<EditorProps> = ({
   const previewTouchStartRef = useRef<{ x: number; y: number; t: number; moved: boolean } | null>(null);
   const lastPreviewTapRef = useRef<{ x: number; y: number; t: number } | null>(null);
   const lastTouchDoubleTapAtRef = useRef(0);
+  const handledSyncDoubleTapRef = useRef(false);
 
   const [isRenaming, setIsRenaming] = useState(false);
   const [draftPath, setDraftPath] = useState('');
@@ -425,6 +426,12 @@ export const Editor: React.FC<EditorProps> = ({
     }
     if (!isEditing) {
       setIsDraftDirty(false);
+      if (document.activeElement === textareaRef.current) {
+        textareaRef.current?.blur();
+      }
+      if (document.activeElement === titleInputRef.current) {
+        titleInputRef.current?.blur();
+      }
       return;
     }
     const { title, body } = isCode
@@ -441,11 +448,17 @@ export const Editor: React.FC<EditorProps> = ({
     setDraftWordCount(note.content.replace(/\s+/g, '').length);
     setDraftRevision((r) => r + 1);
 
-    if (titleInputRef.current) {
+    if (titleInputRef.current && titleInputRef.current.value !== title) {
       titleInputRef.current.value = title;
     }
-    if (textareaRef.current) {
+    if (textareaRef.current && textareaRef.current.value !== body) {
       textareaRef.current.value = body;
+    }
+
+    if (handledSyncDoubleTapRef.current) {
+      handledSyncDoubleTapRef.current = false;
+      pendingDoubleClickAnchorRef.current = null;
+      return;
     }
 
     // Auto-focus title input when a brand-new blank note is created
@@ -596,26 +609,43 @@ export const Editor: React.FC<EditorProps> = ({
         : splitTitleAndBody(note.content);
       const resolved = resolvePreviewAnchor(title, body, isCode, snippet, ratio, caretHint);
 
-      pendingDoubleClickAnchorRef.current = { snippet, ratio, caretHint };
-      flushSync(() => {
-        onChangeMode('write');
-      });
+      // 关键：编辑框在阅读态就已常驻挂载于 DOM，必须在 flushSync 改布局之前、
+      // 在当前 touchend/dblclick 同步栈内直接对已存在的输入框调用 focus()，iOS Safari 才会在第 2 下立刻弹出键盘。
+      const charPos = resolved.target === 'body' ? resolved.charPos : 0;
+      const lineRatio = resolved.target === 'body' ? resolved.lineRatio : ratio;
 
-      // 仍在同一用户手势同步栈内：兜底确认 focus + 光标落点，并在键盘动画后稳住滚动条
+      if (titleInputRef.current && titleInputRef.current.value !== title) {
+        titleInputRef.current.value = title;
+      }
+      if (textareaRef.current && textareaRef.current.value !== body) {
+        textareaRef.current.value = body;
+      }
+
       if (resolved.target === 'title' && showTitleInput && titleInputRef.current) {
         const tEl = titleInputRef.current;
-        if (tEl.value !== title) tEl.value = title;
         tEl.focus();
         tEl.setSelectionRange(tEl.value.length, tEl.value.length);
       } else if (textareaRef.current) {
         const el = textareaRef.current;
-        const charPos = resolved.target === 'body' ? resolved.charPos : 0;
-        const lineRatio = resolved.target === 'body' ? resolved.lineRatio : ratio;
-        if (el.value !== body) el.value = body;
+        el.focus({ preventScroll: true });
+        el.setSelectionRange(charPos, charPos);
+      }
+
+      handledSyncDoubleTapRef.current = true;
+      pendingDoubleClickAnchorRef.current = null;
+      flushSync(() => {
+        onChangeMode('write');
+      });
+
+      // 布局展开为全屏编辑态后，立即按真实高度把光标所在行滚入可视区，并在软键盘弹起后再稳一次
+      if (resolved.target !== 'title' && textareaRef.current) {
+        const el = textareaRef.current;
         if (isMobile) {
           window.scrollTo(0, 0);
         }
-        el.focus({ preventScroll: true });
+        if (document.activeElement !== el) {
+          el.focus({ preventScroll: true });
+        }
         el.setSelectionRange(charPos, charPos);
         const applyScroll = () => {
           const cur = textareaRef.current;
@@ -634,6 +664,12 @@ export const Editor: React.FC<EditorProps> = ({
             scrollTextareaCaretIntoView(cur, true);
           }
         }, 160);
+        window.setTimeout(() => {
+          const cur = textareaRef.current;
+          if (cur && document.activeElement === cur) {
+            scrollTextareaCaretIntoView(cur, false);
+          }
+        }, 360);
       }
     },
     [mode, note, isCode, showTitleInput, isMobile, onChangeMode]
@@ -1560,67 +1596,76 @@ export const Editor: React.FC<EditorProps> = ({
           isMobileWrite ? 'min-h-0 overflow-hidden' : 'md:min-h-0 md:overflow-hidden'
         }`}
       >
-        {/* WRITE PANE: Single-scroll flex column with uncontrolled DOM inputs */}
-        {isEditing && (
+        {/* WRITE PANE: Always mounted so iOS Safari can synchronously focus the existing textarea on double-tap */}
+        <div
+          aria-hidden={!isEditing}
+          className={
+            isEditing
+              ? `flex-1 flex flex-col min-h-0 overflow-hidden ${
+                  mode === 'split' ? 'border-r border-paper-border' : ''
+                }`
+              : 'fixed top-0 left-0 w-px h-px opacity-0 pointer-events-none overflow-hidden -z-10'
+          }
+        >
           <div
-            className={`flex-1 flex flex-col min-h-0 overflow-hidden ${
-              mode === 'split' ? 'border-r border-paper-border' : ''
-            }`}
+            className={`flex-1 min-h-0 flex flex-col w-full ${widthClass} mx-auto px-5 md:px-12 pt-3 md:pt-7`}
           >
-            <div
-              className={`flex-1 min-h-0 flex flex-col w-full ${widthClass} mx-auto px-5 md:px-12 pt-3 md:pt-7`}
-            >
-              {/* Title Input (uncontrolled, only shown for brand-new blank notes or notes starting with # H1) */}
-              {!isCode && showTitleInput && (
-                <input
-                  ref={titleInputRef}
-                  type="text"
-                  defaultValue={draftTitleRef.current}
-                  onInput={markDraftDirty}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      textareaRef.current?.focus();
-                    }
-                  }}
-                  placeholder="请输入标题"
-                  className={`shrink-0 w-full bg-transparent text-paper-ink placeholder:text-paper-muted font-bold text-[19px] md:text-[22px] leading-[1.35] pb-2 mb-2.5 border-b border-paper-border focus:outline-none ${fontClass}`}
-                />
-              )}
-
-              {/* Body Textarea — the ONLY scrollable surface in mobile write mode */}
-              <textarea
-                ref={textareaRef}
-                defaultValue={draftBodyRef.current}
+            {/* Title Input (uncontrolled, only shown for brand-new blank notes or notes starting with # H1) */}
+            {!isCode && showTitleInput && (
+              <input
+                ref={titleInputRef}
+                type="text"
+                tabIndex={isEditing ? 0 : -1}
+                defaultValue={draftTitleRef.current}
                 onInput={markDraftDirty}
-                onFocus={(e) => {
-                  const el = e.currentTarget;
-                  if (isMobileWrite) {
-                    window.scrollTo(0, 0);
-                    requestAnimationFrame(() => scrollTextareaCaretIntoView(el));
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    textareaRef.current?.focus();
                   }
                 }}
-                onKeyDown={handleTextareaKeyDown}
-                onPaste={handlePaste}
-                placeholder="开始写正文，支持 Markdown..."
-                spellCheck={false}
-                className={`flex-1 min-h-0 w-full resize-none overflow-y-auto overscroll-contain bg-transparent text-paper-ink placeholder:text-paper-muted leading-[1.65] pb-10 md:pb-12 focus:outline-none ${fontClass} ${editorTextSize}`}
+                placeholder="请输入标题"
+                className={`shrink-0 w-full bg-transparent text-paper-ink placeholder:text-paper-muted font-bold text-[19px] md:text-[22px] leading-[1.35] pb-2 mb-2.5 border-b border-paper-border focus:outline-none ${fontClass}`}
               />
-            </div>
+            )}
 
-            <input
-              ref={imageInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) handleImageFile(file);
-                e.target.value = '';
+            {/* Body Textarea — the ONLY scrollable surface in mobile write mode */}
+            <textarea
+              ref={textareaRef}
+              tabIndex={isEditing ? 0 : -1}
+              defaultValue={draftBodyRef.current}
+              onInput={markDraftDirty}
+              onFocus={(e) => {
+                const el = e.currentTarget;
+                if (isMobileWrite) {
+                  window.scrollTo(0, 0);
+                  requestAnimationFrame(() => scrollTextareaCaretIntoView(el));
+                }
               }}
+              onKeyDown={handleTextareaKeyDown}
+              onPaste={handlePaste}
+              placeholder="开始写正文，支持 Markdown..."
+              spellCheck={false}
+              className={`flex-1 min-h-0 w-full resize-none overflow-y-auto overscroll-contain bg-transparent text-paper-ink placeholder:text-paper-muted leading-[1.65] pb-10 md:pb-12 focus:outline-none ${fontClass} ${
+                isEditing ? editorTextSize : 'text-[16px]'
+              }`}
             />
+          </div>
 
-            {/* Static Flex Markdown Toolbar (always sits flush above iOS keyboard, zero overlay) */}
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) handleImageFile(file);
+              e.target.value = '';
+            }}
+          />
+
+          {/* Static Flex Markdown Toolbar (always sits flush above iOS keyboard, zero overlay) */}
+          {isEditing && (
             <div
               data-spirit-perch="toolbar"
               className="shrink-0 flex items-center justify-between gap-2 px-2.5 md:px-6 py-1.5 border-t-[0.5px] border-paper-border"
@@ -1747,8 +1792,8 @@ export const Editor: React.FC<EditorProps> = ({
                 {uploadingImage ? '图片上传中...' : `${wordCount} 字`}
               </span>
             </div>
-          </div>
-        )}
+          )}
+        </div>
 
         {/* READ / PREVIEW PANE */}
         {(mode === 'read' || mode === 'split') && (
