@@ -9,8 +9,9 @@ let activeNamespace = 'default';
 const dbPromiseMap = new Map<string, Promise<IDBDatabase>>();
 
 function getDbName(namespace = activeNamespace): string {
-  if (!namespace || namespace === 'default') return DEFAULT_DB_NAME;
-  return `zhiwu-repo-${namespace}`;
+  const normalized = typeof namespace === 'string' ? namespace.trim() : '';
+  if (!normalized || normalized === 'default') return DEFAULT_DB_NAME;
+  return `zhiwu-repo-${normalized}`;
 }
 
 export function setActiveDbNamespace(namespace?: string | null): void {
@@ -42,6 +43,11 @@ function openDB(namespace = activeNamespace): Promise<IDBDatabase> {
   });
 
   dbPromiseMap.set(dbName, promise);
+  promise.catch(() => {
+    if (dbPromiseMap.get(dbName) === promise) {
+      dbPromiseMap.delete(dbName);
+    }
+  });
   return promise;
 }
 

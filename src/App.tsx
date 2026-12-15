@@ -1096,6 +1096,9 @@ export default function App() {
     if (Object.keys(metaPatch).length > 0) {
       await persistWorkspaceMeta(metaPatch);
     }
+    if (path === activePath) {
+      setMode('read');
+    }
     await reloadFromDB(null);
     showToast('已删除笔记');
     scheduleAutoSync();
@@ -1281,8 +1284,8 @@ export default function App() {
     notes.find((n) => n.path === activePath && n.status !== 'deleted') ?? null;
 
   const headings = useMemo(
-    () => (activeNote ? extractHeadings(activeNote.content) : []),
-    [activeNote?.content]
+    () => (activeNote && !isCodeFile(activeNote.path) ? extractHeadings(activeNote.content) : []),
+    [activeNote?.content, activeNote?.path]
   );
 
   const availableFolders = useMemo(

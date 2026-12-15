@@ -17,9 +17,15 @@ export function getFolderOfPath(path: string | null): string | null {
 
 /** Single source of truth for normalizing note/file paths in notes vs code repo modes. */
 export function normalizeNotePath(rawPath: string, repoMode: RepoMode = 'notes'): string {
-  const cleaned = rawPath.trim().replace(/^\/+|\/+$/g, '');
-  if (!cleaned) return '';
-  if (repoMode === 'code') return cleaned;
+  const collapsed = rawPath.trim().replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '');
+  if (!collapsed) return '';
+  if (repoMode === 'code') return collapsed;
+  const segments = collapsed
+    .split('/')
+    .map((seg) => seg.trim().replace(/^\.+/, ''))
+    .filter(Boolean);
+  if (segments.length === 0) return '';
+  const cleaned = segments.join('/');
   const withFolder = cleaned.includes('/') ? cleaned : `${DEFAULT_FOLDER}/${cleaned}`;
   return /\.(md|markdown|txt)$/i.test(withFolder) ? withFolder : `${withFolder}.md`;
 }
@@ -81,7 +87,8 @@ export function buildFolderTree(
   };
 
   for (const folder of customFolders) {
-    if (folder.trim()) ensureFolder(folder.trim());
+    const cleaned = folder.trim().replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '');
+    if (cleaned) ensureFolder(cleaned);
   }
 
   for (const note of notes) {
@@ -213,6 +220,13 @@ export function createWorkspaceStore(options: WorkspaceStoreOptions = {}): Works
     oldPath: string,
     newPath: string
   ): Promise<RenameNoteResult> {
+    if (oldPath === newPath) {
+      const existing = await store.getNote(oldPath, namespace);
+      if (!existing || existing.status === 'deleted') {
+        return { ok: false, reason: 'missing' };
+      }
+      return { ok: true, moved: existing };
+    }
     const targetExisting = await store.getNote(newPath, namespace);
     if (targetExisting && targetExisting.status !== 'deleted') {
       return { ok: false, reason: 'duplicate' };

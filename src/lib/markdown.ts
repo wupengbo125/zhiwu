@@ -325,21 +325,21 @@ export function renderMarkdown(md: string): string {
   const raw = marked.parse(preprocessed, { async: false }) as string;
   let safe = sanitizeHtml(raw);
 
-  // Only assign TOC IDs to top-level headings (matching extractHeadings), tracking nested <blockquote> depth
+  // Only assign TOC IDs to top-level headings (matching extractHeadings), skipping <blockquote> and <li>
   let hIdx = 0;
-  let bqDepth = 0;
+  let containerDepth = 0;
   safe = safe
-    .split(/(<\/?blockquote\b[^>]*>)/gi)
+    .split(/(<\/?(?:blockquote|li)\b[^>]*>)/gi)
     .map((part) => {
-      if (/^<blockquote\b/i.test(part)) {
-        bqDepth++;
+      if (/^<(?:blockquote|li)\b/i.test(part)) {
+        containerDepth++;
         return part;
       }
-      if (/^<\/blockquote\b/i.test(part)) {
-        if (bqDepth > 0) bqDepth--;
+      if (/^<\/(?:blockquote|li)\b/i.test(part)) {
+        if (containerDepth > 0) containerDepth--;
         return part;
       }
-      if (bqDepth > 0) return part;
+      if (containerDepth > 0) return part;
       return part.replace(/<h([1-3])>([\s\S]*?)<\/h\1>/gi, (_m, level: string, inner: string) => {
         const id = `zhiwu-h-${hIdx++}`;
         return `<h${level} id="${id}">${inner}</h${level}>`;
@@ -545,7 +545,7 @@ export function applyLinePrefixEdit(
   end: number,
   prefix: string
 ): TextEditResult {
-  const lineStart = value.lastIndexOf('\n', start - 1) + 1;
+  const lineStart = start <= 0 ? 0 : value.lastIndexOf('\n', start - 1) + 1;
   const rawLineEnd = value.indexOf('\n', end);
   const lineEnd = rawLineEnd === -1 ? value.length : rawLineEnd;
 
@@ -594,7 +594,7 @@ export function applySmartEnterEdit(
   start: number,
   end: number
 ): TextEditResult | null {
-  const lineStart = value.lastIndexOf('\n', start - 1) + 1;
+  const lineStart = start <= 0 ? 0 : value.lastIndexOf('\n', start - 1) + 1;
   const lineBeforeCursor = value.slice(lineStart, start);
 
   const emptyListMatch = lineBeforeCursor.match(/^(\s*)(?:[-*+]\s+\[[ xX]\]|[-*+]|\d+\.)\s*$/);

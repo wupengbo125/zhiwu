@@ -211,4 +211,23 @@ describe('WorkspaceStore', () => {
     expect(res.movedCount).toBe(0);
     expect((await store.getNote('work/archive/keep.md', 'ns1'))?.status).toBe('synced');
   });
+
+  it('treats renameNote to self as a no-op success instead of duplicate error', async () => {
+    const store = createMemoryStore();
+    const ws = createWorkspaceStore({ store, now: () => 970 });
+    await store.saveNote(
+      { path: 'one/doc.md', content: 'hello', sha: 's1', updatedAt: 100, status: 'synced' },
+      'ns1'
+    );
+    const res = await ws.renameNote('ns1', 'one/doc.md', 'one/doc.md');
+    expect(res.ok).toBe(true);
+    expect(res.moved?.path).toBe('one/doc.md');
+    expect((await store.getNote('one/doc.md', 'ns1'))?.status).toBe('synced');
+  });
+
+  it('normalizes repeated slashes, strips leading dots in notes mode, and ignores slash-only folders', () => {
+    expect(normalizeNotePath('a///b/c', 'notes')).toBe('a/b/c.md');
+    expect(normalizeNotePath('.secret', 'notes')).toBe('one/secret.md');
+    expect(buildFolderTree([], ['/'], [], [])).toEqual([]);
+  });
 });

@@ -609,4 +609,97 @@ describe('SyncEngine', () => {
     expect((await store.getNote('one/a.md', 'repo-a'))?.content).toBe('remote');
     expect((await store.getNote('one/a.md', 'repo-a'))?.status).toBe('synced');
   });
+
+  it('preserves in-flight user edits on failed putFile and same-millisecond edits on successful putFile', async () => {
+    const store = createMemoryStore();
+    const { remote, hooks } = createMockRemote({
+      'one/fail.md': { content: 'v1', sha: 'sha1' },
+      'one/same-ms.md': { content: 'v1', sha: 'sha2' },
+    });
+    await store.saveNote(
+      { path: 'one/fail.md', content: 'v1', sha: 'sha1', updatedAt: 1000, status: 'dirty' },
+      'repo-a'
+    );
+    await store.saveNote(
+      { path: 'one/same-ms.md', content: 'v1', sha: 'sha2', updatedAt: 1000, status: 'dirty' },
+      'repo-a'
+    );
+    hooks.onPut = async (path) => {
+      if (path === 'one/fail.md') {
+        await store.saveNote(
+          { path: 'one/fail.md', content: 'v2-in-flight', sha: 'sha1', updatedAt: 1050, status: 'dirty' },
+          'repo-a'
+        );
+        throw new GitHubError(500, 'Server Error');
+      }
+      if (path === 'one/same-ms.md') {
+        await store.saveNote(
+          { path: 'one/same-ms.md', content: 'v2-same-ms', sha: 'sha2', updatedAt: 1000, status: 'dirty' },
+          'repo-a'
+        );
+      }
+    };
+
+    const engine = createSyncEngine({ store, remote, now: () => 1000 });
+    await engine.sync(repoA);
+    expect((await store.getNote('one/fail.md', 'repo-a'))?.content).toBe('v2-in-flight');
+    expect((await store.getNote('one/fail.md', 'repo-a'))?.syncError).toContain('Server Error');
+    expect((await store.getNote('one/same-ms.md', 'repo-a'))?.content).toBe('v2-same-ms');
+    expect((await store.getNote('one/same-ms.md', 'repo-a'))?.status).toBe('dirty');
+  });
+
+  it('keeps deleted tombstones deleted on force-push retry and returns null preferredPath on use-remote 404', async () => {
+    const store = createMemoryStore();
+    const { remote } = createMockRemote({
+      'one/del.md': { content: 'old', sha: 'sha-del' },
+    });
+    await store.saveNote(
+      { path: 'one/del.md', content: 'old', sha: 'sha-del', updatedAt: 100, status: 'deleted', syncError: '500' },
+      'repo-a'
+    );
+    await store.saveNote(
+      { path: 'one/gone.md', content: 'local', sha: 'sha-g', updatedAt: 100, status: 'dirty', syncError: 'fail' },
+      'repo-a'
+    );
+
+    const engine = createSyncEngine({ store, remote, now: () => 200 });
+    await engine.resolveSyncIssue(repoA, 'one/del.md', 'force-push');
+    const delAfter = await store.getNote('one/del.md', 'repo-a');
+    expect(delAfter?.status).toBe('deleted');
+    expect(delAfter?.syncError).toBeUndefined();
+
+    const useRemote404 = await engine.resolveSyncIssue(repoA, 'one/gone.md', 'use-remote');
+    expect(useRemote404.preferredPath).toBeNull();
+  });
+
+  it('does not poison refreshNote cooldown when a transient fetch fails', async () => {
+    const store = createMemoryStore();
+    await store.saveNote(
+      { path: 'one/doc.md', content: 'v1', sha: 'sha1', updatedAt: 100, status: 'synced' },
+      'repo-a'
+    );
+    let calls = 0;
+    let clock = 1000;
+    const engine = createSyncEngine({
+      store,
+      now: () => clock,
+      remote: {
+        fetchTree: async () => ({ sha: 't1', truncated: false, tree: [] }),
+        fetchBlob: async () => '',
+        fetchFile: async () => {
+          calls++;
+          if (calls === 1) throw new GitHubError(503, 'Transient');
+          return { content: 'v2-remote', sha: 'sha2' };
+        },
+        putFile: async () => ({ sha: 'sha2' }),
+        deleteFile: async () => {},
+      },
+    });
+
+    await expect(engine.refreshNote(repoA, 'one/doc.md')).rejects.toThrow('Transient');
+    clock += 5000;
+    const refreshed = await engine.refreshNote(repoA, 'one/doc.md');
+    expect(calls).toBe(2);
+    expect(refreshed?.content).toBe('v2-remote');
+  });
 });

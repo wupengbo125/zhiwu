@@ -52,6 +52,7 @@ import {
   wrapSelectionEdit,
 } from '../lib/markdown';
 import { fetchRepoImageDataUrl, uploadBinaryToGitHub } from '../lib/github';
+import { normalizeNotePath } from '../lib/workspace';
 import { findTextMatches, highlightHtmlMatches, splitLineForHighlight } from '../lib/search';
 import { ActionSheet } from './ActionSheet';
 
@@ -292,7 +293,7 @@ export const Editor: React.FC<EditorProps> = ({
 
   const isCode = note ? isCodeFile(note.path) : false;
   const isEditing = mode === 'write' || mode === 'split';
-  const isMobileWrite = isMobile && mode === 'write';
+  const isMobileWrite = isMobile && mode === 'write' && !!note;
   const showTitleInput = useMemo(() => {
     if (!note || isCode) return false;
     const strippedBody = parseNoteFrontmatter(note.content).body;
@@ -792,15 +793,21 @@ export const Editor: React.FC<EditorProps> = ({
     return () => cancelAnimationFrame(rafId);
   }, [activeFindQuery, activeFindIndex, totalFindMatches, mode, renderedHtml, highlightedCode]);
 
+  const writeFindMatchesRef = useRef(writeFindMatches);
+  writeFindMatchesRef.current = writeFindMatches;
+
   useEffect(() => {
     hasWriteJumpedRef.current = false;
   }, [activeFindQuery, note?.path, mode]);
 
   useEffect(() => {
-    if (!activeFindQuery || mode !== 'write' || writeFindMatches.length === 0) return;
-    const hit = writeFindMatches[activeFindIndex];
+    if (!activeFindQuery || mode !== 'write') return;
+    const matches = writeFindMatchesRef.current;
+    if (matches.length === 0) return;
+    const hit = matches[activeFindIndex];
     const ta = textareaRef.current;
     if (!hit || !ta) return;
+    if (document.activeElement === ta) return;
     // 更新选区并滚动到匹配行，但不抢走查找框焦点，避免连按 Enter 误删正文
     ta.setSelectionRange(hit.start, hit.end);
     const totalLines = Math.max(1, ta.value.split('\n').length);
@@ -810,21 +817,16 @@ export const Editor: React.FC<EditorProps> = ({
       Math.round(lineRatio * ta.scrollHeight - ta.clientHeight * 0.35)
     );
     ta.scrollTop = targetScroll;
-  }, [activeFindQuery, activeFindIndex, mode, writeFindMatches]);
+  }, [activeFindQuery, activeFindIndex, mode]);
 
   const jumpToFindMatch = useCallback(
     (delta: number) => {
       if (totalFindMatches === 0) return;
-      if (mode === 'write' && !hasWriteJumpedRef.current && delta > 0) {
-        hasWriteJumpedRef.current = true;
-        setActiveFindIndex(0);
-        return;
-      }
       hasWriteJumpedRef.current = true;
       const nextIdx = (activeFindIndex + delta + totalFindMatches) % totalFindMatches;
       setActiveFindIndex(nextIdx);
     },
-    [totalFindMatches, activeFindIndex, mode]
+    [totalFindMatches, activeFindIndex]
   );
 
   // Resolve relative images from private GitHub repos using user token
@@ -1021,9 +1023,8 @@ export const Editor: React.FC<EditorProps> = ({
     setIsRenaming(false);
     if (!cleaned) return;
     const isCodeRepo = githubConfig?.repoMode === 'code';
-    const finalPath =
-      isCodeRepo || /\.(md|markdown|txt)$/i.test(cleaned) ? cleaned : `${cleaned}.md`;
-    if (finalPath !== note.path) {
+    const finalPath = normalizeNotePath(cleaned, isCodeRepo ? 'code' : 'notes');
+    if (finalPath && finalPath !== note.path) {
       await flushDraft();
       await onRenameNote(note.path, finalPath);
     }

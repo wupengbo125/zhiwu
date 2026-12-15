@@ -170,8 +170,12 @@ export function buildBootThemeColorMap(): Record<SkinKey, [string, string]> {
 }
 
 export function loadThemeMode(storage: AppearanceStorage | null = getDefaultStorage()): ThemeMode {
-  const saved = storage?.getItem(THEME_MODE_STORAGE_KEY);
-  if (saved === 'system' || saved === 'light' || saved === 'dark') return saved;
+  try {
+    const saved = storage?.getItem(THEME_MODE_STORAGE_KEY);
+    if (saved === 'system' || saved === 'light' || saved === 'dark') return saved;
+  } catch {
+    // Ignore storage access restrictions
+  }
   return 'system';
 }
 
@@ -179,19 +183,31 @@ export function saveThemeMode(
   mode: ThemeMode,
   storage: AppearanceStorage | null = getDefaultStorage()
 ): void {
-  storage?.setItem(THEME_MODE_STORAGE_KEY, mode);
+  try {
+    storage?.setItem(THEME_MODE_STORAGE_KEY, mode);
+  } catch {
+    // Ignore quota or privacy-mode storage errors
+  }
 }
 
 export function loadSkin(storage: AppearanceStorage | null = getDefaultStorage()): SkinKey {
-  const saved = storage?.getItem(SKIN_STORAGE_KEY);
-  return getSkinOption(saved || 'cinnabar').key;
+  try {
+    const saved = storage?.getItem(SKIN_STORAGE_KEY);
+    return getSkinOption(saved || 'cinnabar').key;
+  } catch {
+    return 'cinnabar';
+  }
 }
 
 export function saveSkin(
   skin: SkinKey,
   storage: AppearanceStorage | null = getDefaultStorage()
 ): void {
-  storage?.setItem(SKIN_STORAGE_KEY, skin);
+  try {
+    storage?.setItem(SKIN_STORAGE_KEY, skin);
+  } catch {
+    // Ignore quota or privacy-mode storage errors
+  }
 }
 
 export function loadTypography(
@@ -200,7 +216,24 @@ export function loadTypography(
   try {
     const raw = storage?.getItem(TYPOGRAPHY_STORAGE_KEY);
     if (!raw) return DEFAULT_TYPOGRAPHY;
-    return { ...DEFAULT_TYPOGRAPHY, ...JSON.parse(raw) };
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return DEFAULT_TYPOGRAPHY;
+    }
+    const obj = parsed as Record<string, unknown>;
+    const fontFamily =
+      obj.fontFamily === 'sans' || obj.fontFamily === 'serif'
+        ? obj.fontFamily
+        : DEFAULT_TYPOGRAPHY.fontFamily;
+    const fontSize =
+      obj.fontSize === 'sm' || obj.fontSize === 'md' || obj.fontSize === 'lg'
+        ? obj.fontSize
+        : DEFAULT_TYPOGRAPHY.fontSize;
+    const contentWidth =
+      obj.contentWidth === 'comfort' || obj.contentWidth === 'wide'
+        ? obj.contentWidth
+        : DEFAULT_TYPOGRAPHY.contentWidth;
+    return { fontFamily, fontSize, contentWidth };
   } catch {
     return DEFAULT_TYPOGRAPHY;
   }
@@ -210,7 +243,11 @@ export function saveTypography(
   prefs: TypographyPrefs,
   storage: AppearanceStorage | null = getDefaultStorage()
 ): void {
-  storage?.setItem(TYPOGRAPHY_STORAGE_KEY, JSON.stringify(prefs));
+  try {
+    storage?.setItem(TYPOGRAPHY_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore quota or privacy-mode storage errors
+  }
 }
 
 export function applyAppearanceToDom(nextMode: ThemeMode, nextSkin: SkinKey): void {

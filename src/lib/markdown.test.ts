@@ -184,4 +184,17 @@ describe('Markdown Document Module', () => {
     expect(toggleMarkdownTask(mixedTasks, 1)).toContain('1. [x] ordered task');
     expect(toggleMarkdownTask(mixedTasks, 2)).toContain('- [x] normal task');
   });
+
+  it('applies line prefix cleanly when cursor starts at 0 on a leading empty line', () => {
+    expect(applyLinePrefixEdit('\nHello world', 0, 0, '## ')).toEqual({
+      value: '## \nHello world',
+      selectionStart: 3,
+      selectionEnd: 3,
+    });
+    expect(applyLinePrefixEdit('\nline2', 0, 6, '- ')).toEqual({
+      value: '- \n- line2',
+      selectionStart: 2,
+      selectionEnd: 10,
+    });
+  });
 });

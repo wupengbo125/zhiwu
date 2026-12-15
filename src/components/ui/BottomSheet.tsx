@@ -106,7 +106,21 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     return () => el.removeEventListener('touchmove', onNativeTouchMove);
   }, []);
 
+  const dismissTimerRef = useRef<number | null>(null);
+  const isDismissingRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      if (dismissTimerRef.current !== null) {
+        window.clearTimeout(dismissTimerRef.current);
+        dismissTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const dismiss = (velocity = 0) => {
+    if (isDismissingRef.current) return;
+    isDismissingRef.current = true;
     const target = Math.max(window.innerHeight * 0.78, 460);
     animate(y, target, {
       type: 'spring',
@@ -115,7 +129,10 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       mass: 0.72,
       velocity,
     });
-    window.setTimeout(onClose, 185);
+    dismissTimerRef.current = window.setTimeout(() => {
+      dismissTimerRef.current = null;
+      onClose();
+    }, 185);
   };
 
   const handleTouchStart = (e: React.TouchEvent, fromHandle: boolean) => {

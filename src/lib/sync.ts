@@ -297,6 +297,22 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
     return task;
   }
 
+  async function recordSyncError(
+    namespace: string,
+    localMap: Map<string, NoteRecord>,
+    path: string,
+    msg: string
+  ): Promise<void> {
+    const latest = await store.getNote(path, namespace);
+    if (!latest) {
+      localMap.delete(path);
+      return;
+    }
+    const errored: NoteRecord = { ...latest, syncError: msg };
+    await store.saveNote(errored, namespace);
+    localMap.set(path, errored);
+  }
+
   async function runSync(
     config: GitHubConfig,
     namespace: string,
@@ -349,9 +365,7 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
                     // Already gone remotely
                   } else {
                     const msg = retryErr instanceof Error ? retryErr.message : '删除同步失败';
-                    const errored: NoteRecord = { ...note, syncError: msg };
-                    await store.saveNote(errored, namespace);
-                    localMap.set(note.path, errored);
+                    await recordSyncError(namespace, localMap, note.path, msg);
                     summary.failed++;
                     summary.failedPaths.push(note.path);
                     continue;
@@ -359,9 +373,7 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
                 }
               } else {
                 const msg = err instanceof Error ? err.message : '删除同步失败';
-                const errored: NoteRecord = { ...note, syncError: msg };
-                await store.saveNote(errored, namespace);
-                localMap.set(note.path, errored);
+                await recordSyncError(namespace, localMap, note.path, msg);
                 summary.failed++;
                 summary.failedPaths.push(note.path);
                 continue;
@@ -391,7 +403,8 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
             summary.pushed++;
             continue;
           }
-          const editedInFlight = latestLocal.updatedAt > note.updatedAt;
+          const editedInFlight =
+            latestLocal.updatedAt > note.updatedAt || latestLocal.content !== note.content;
           const updated: NoteRecord = editedInFlight
             ? {
                 ...latestLocal,
@@ -441,17 +454,13 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
                   : err instanceof Error
                     ? err.message
                     : '同步失败（路径冲突或权限不足）';
-              const errored: NoteRecord = { ...note, syncError: msg };
-              await store.saveNote(errored, namespace);
-              localMap.set(note.path, errored);
+              await recordSyncError(namespace, localMap, note.path, msg);
               summary.failed++;
               summary.failedPaths.push(note.path);
             }
           } else {
             const msg = err instanceof Error ? err.message : '同步失败';
-            const errored: NoteRecord = { ...note, syncError: msg };
-            await store.saveNote(errored, namespace);
-            localMap.set(note.path, errored);
+            await recordSyncError(namespace, localMap, note.path, msg);
             summary.failed++;
             summary.failedPaths.push(note.path);
           }
@@ -573,12 +582,7 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
               summary.failed++;
               summary.failedPaths.push(blob.path);
               const msg = err instanceof Error ? err.message : '拉取失败';
-              const existing = localMap.get(blob.path);
-              if (existing) {
-                const errored: NoteRecord = { ...existing, syncError: msg };
-                await store.saveNote(errored, namespace);
-                localMap.set(blob.path, errored);
-              }
+              await recordSyncError(namespace, localMap, blob.path, msg);
             }
             downloaded++;
           })
@@ -624,12 +628,12 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
     if (!refreshOptions.force && lastChecked !== undefined && ts - lastChecked < cooldownMs) {
       return null;
     }
-    noteCheckTimes.set(cacheKey, ts);
 
     const local = await store.getNote(path, namespace);
     if (!local || local.status === 'deleted' || !local.sha) return null;
 
     const remoteFile = await remote.fetchFile(config, path);
+    noteCheckTimes.set(cacheKey, now());
     if (remoteFile.sha === local.sha) return null;
 
     const fresh = await store.getNote(path, namespace);
@@ -762,7 +766,7 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
       } catch (err) {
         if (isNotFoundStatus(err)) {
           await store.removeNoteRecord(path, namespace);
-          return { outcome: 'deleted-missing-remote', shouldSync: false, preferredPath: path };
+          return { outcome: 'deleted-missing-remote', shouldSync: false, preferredPath: null };
         }
         throw err;
       }
@@ -782,7 +786,7 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
       {
         ...note,
         sha: latestSha,
-        status: latestSha ? 'dirty' : 'local-only',
+        status: note.status === 'deleted' ? 'deleted' : latestSha ? 'dirty' : 'local-only',
         syncError: undefined,
         conflictRemoteContent: undefined,
         conflictRemoteSha: undefined,

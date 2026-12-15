@@ -65,4 +65,29 @@ describe('Appearance Module (themes.ts)', () => {
     expect(resolveThemeMode('system', true)).toBe('dark');
     expect(resolveThemeMode('system', false)).toBe('light');
   });
+
+  it('handles storage exceptions gracefully and validates stored typography JSON', () => {
+    const throwingStorage = {
+      getItem: () => { throw new Error('SecurityError'); },
+      setItem: () => { throw new Error('QuotaExceededError'); },
+    };
+    expect(loadThemeMode(throwingStorage)).toBe('system');
+    expect(loadSkin(throwingStorage)).toBe('cinnabar');
+    expect(() => saveThemeMode('dark', throwingStorage)).not.toThrow();
+    expect(() => saveSkin('sakura', throwingStorage)).not.toThrow();
+    expect(() => saveTypography(DEFAULT_TYPOGRAPHY, throwingStorage)).not.toThrow();
+
+    const invalidStore = {
+      getItem: (k: string) =>
+        k === TYPOGRAPHY_STORAGE_KEY ? '{"fontFamily":"comic","fontSize":999,"contentWidth":null}' : null,
+      setItem: () => {},
+    };
+    expect(loadTypography(invalidStore)).toEqual(DEFAULT_TYPOGRAPHY);
+
+    const primitiveStore = {
+      getItem: (k: string) => (k === TYPOGRAPHY_STORAGE_KEY ? '"abc"' : null),
+      setItem: () => {},
+    };
+    expect(loadTypography(primitiveStore)).toEqual(DEFAULT_TYPOGRAPHY);
+  });
 });

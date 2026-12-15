@@ -60,6 +60,7 @@ export function normalizeRepoSlug(repo: string): string {
   return repo
     .trim()
     .replace(/^https?:\/\/github\.com\//i, '')
+    .replace(/^\/+|\/+$/g, '')
     .replace(/\.git$/i, '')
     .replace(/^\/+|\/+$/g, '');
 }
@@ -218,7 +219,8 @@ export async function fetchRepoImageDataUrl(
   assetPath: string
 ): Promise<string | null> {
   const clean = assetPath.replace(/^\.?\//, '');
-  const cacheKey = `${config.repo}:${clean}`;
+  const branchName = config.branch.trim() || 'main';
+  const cacheKey = `${config.repo}@${branchName}:${clean}`;
   if (assetUrlCache.has(cacheKey)) return assetUrlCache.get(cacheKey)!;
 
   try {
