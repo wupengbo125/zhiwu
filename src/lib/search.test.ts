@@ -73,4 +73,22 @@ describe('search helpers', () => {
       { text: ' + 1;', matchIndex: null },
     ]);
   });
+
+  it('strips YAML frontmatter when extracting search snippets so hidden timestamps do not match', () => {
+    const saved = '---\ncreated: 2026-12-15 14:00\nupdated: 2026-12-15 14:00\n---\n\n# Weekly Plan\n\nBuy apples';
+    expect(extractSearchSnippets(saved, 'created')).toEqual({ totalMatches: 0, snippets: [] });
+    const hit = extractSearchSnippets(saved, 'apples');
+    expect(hit.totalMatches).toBe(1);
+    expect(hit.snippets[0].line).toBe(3);
+  });
+
+  it('skips .zhiwu-note-meta banners and preserves mark boundaries after Unicode case expansion', () => {
+    const html = '<h1 id="zhiwu-h-0">Plan</h1><div class="zhiwu-note-meta"><span>创建于 2026-12-15 14:00</span></div><p>İstanbul hello world</p>';
+    expect(highlightHtmlMatches(html, '创建于').count).toBe(0);
+    expect(highlightHtmlMatches(html, '2026').count).toBe(0);
+
+    const unicodeRes = highlightHtmlMatches(html, 'hello');
+    expect(unicodeRes.count).toBe(1);
+    expect(unicodeRes.html).toContain('İstanbul <mark class="zhiwu-find-hit" data-find-index="0">hello</mark> world');
+  });
 });

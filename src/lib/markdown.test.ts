@@ -7,6 +7,7 @@ import {
   parseNoteFrontmatter,
   preprocessHighlights,
   renderMarkdown,
+  resolveCollisionSafePath,
   resolvePreviewAnchor,
   splitTitleAndBody,
   toggleMarkdownTask,
@@ -124,5 +125,63 @@ describe('Markdown Document Module', () => {
     expect(parsed.created).toBe('2026-12-15 12:22');
     expect(parsed.updated).toBe('2026-12-15 13:45');
     expect(parsed.body).toBe('# My Note\n\nHello world');
+  });
+
+  it('does not misclassify leading horizontal rules as YAML frontmatter and handles empty frontmatter', () => {
+    const hrNote = '---\n\n# Real Heading\n\nImportant paragraph\n\n---\n\nSecond section';
+    const parsedHr = parseNoteFrontmatter(hrNote);
+    expect(parsedHr.frontmatter).toBeNull();
+    expect(parsedHr.body).toBe(hrNote);
+
+    const upsertedHr = upsertNoteTimestamps(hrNote, new Date(2026, 11, 15, 14, 0));
+    expect(upsertedHr.startsWith('---\ncreated: 2026-12-15 14:00\nupdated: 2026-12-15 14:00\n---\n\n---')).toBe(true);
+    expect(parseNoteFrontmatter(upsertedHr).body).toBe(hrNote);
+
+    const emptyFm = '---\n---\n\n# Title\nBody';
+    const upsertedEmpty = upsertNoteTimestamps(emptyFm, new Date(2026, 11, 15, 14, 0));
+    expect(upsertedEmpty.match(/^---$/gm)?.length).toBe(2);
+    expect(parseNoteFrontmatter(upsertedEmpty).body).toBe('# Title\nBody');
+  });
+
+  it('updates lastmod/modified in place and preserves date as created without duplicating keys', () => {
+    const legacy = '---\ntitle: Legacy\ndate: 2025-01-01\nlastmod: 2025-01-02\n---\n\n# Legacy\n\nBody';
+    const saved = upsertNoteTimestamps(legacy, new Date(2026, 11, 15, 14, 30));
+    const parsed = parseNoteFrontmatter(saved);
+    expect(parsed.created).toBe('2025-01-01');
+    expect(parsed.updated).toBe('2026-12-15 14:30');
+    expect(saved).not.toContain('updated:');
+  });
+
+  it('skips frontmatter in toggleMarkdownTask, avoids false title jumps, handles CRLF/leading spaces/dotfiles', () => {
+    const docWithFmTask = '---\ncreated: 2026-12-15 10:00\ntags:\n  - [ ] not-a-task\n---\n\n- [ ] real task 1\n- [ ] real task 2';
+    const toggled = toggleMarkdownTask(docWithFmTask, 0);
+    expect(toggled).toContain('  - [ ] not-a-task');
+    expect(toggled).toContain('- [x] real task 1');
+
+    const anchor = resolvePreviewAnchor('Git', 'Intro line\n\nUse Git daily for version control', false, 'Use Git daily for version control', 0.9);
+    expect(anchor.target).toBe('body');
+
+    const headings = extractHeadings(' # Leading Space Heading\n\n## Real Section');
+    expect(headings).toEqual([
+      { id: 'zhiwu-h-0', text: 'Leading Space Heading', level: 1 },
+      { id: 'zhiwu-h-1', text: 'Real Section', level: 2 },
+    ]);
+
+    expect(splitTitleAndBody('# Hello\r\n\r\nWorld\r\n')).toEqual({
+      title: 'Hello',
+      body: 'World\r\n',
+    });
+
+    expect(resolveCollisionSafePath('.env', ['.env'])).toBe('.env-1');
+  });
+
+  it('fills empty date/created frontmatter keys and toggles blockquoted/ordered tasks consistently', () => {
+    const filled = upsertNoteTimestamps('---\ndate:\n---\n\n# Title\nBody', new Date(2026, 11, 15, 14, 30));
+    expect(parseNoteFrontmatter(filled).created).toBe('2026-12-15 14:30');
+
+    const mixedTasks = '> - [ ] quoted task\n1. [ ] ordered task\n- [ ] normal task';
+    expect(toggleMarkdownTask(mixedTasks, 0)).toContain('> - [x] quoted task');
+    expect(toggleMarkdownTask(mixedTasks, 1)).toContain('1. [x] ordered task');
+    expect(toggleMarkdownTask(mixedTasks, 2)).toContain('- [x] normal task');
   });
 });

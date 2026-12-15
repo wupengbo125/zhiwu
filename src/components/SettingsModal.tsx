@@ -493,10 +493,10 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
                         key={opt.key}
                         type="button"
                         onClick={() => onChangeThemeMode(opt.key)}
-                        className={`min-h-[34px] py-1 rounded-full text-xs transition-all ${
+                        className={`min-h-[34px] py-1 rounded-full text-xs border-[0.5px] transition-colors ${
                           active
-                            ? 'bg-paper-surface text-paper-ink font-semibold border-[0.5px] border-paper-border'
-                            : 'text-paper-muted hover:text-paper-ink font-medium'
+                            ? 'bg-paper-surface text-paper-ink font-semibold border-paper-border'
+                            : 'border-transparent text-paper-muted hover:text-paper-ink font-medium'
                         }`}
                       >
                         {opt.label}

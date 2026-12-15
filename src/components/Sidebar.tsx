@@ -29,7 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import type { FolderTreeNode, GitHubConfig, NoteRecord } from '../types';
-import { getNoteDisplayTitle, getNotePreview, isCodeFile } from '../lib/markdown';
+import { getNoteDisplayTitle, getNotePreview, isCodeFile, parseNoteFrontmatter } from '../lib/markdown';
 import { extractSearchSnippets, splitLineForHighlight } from '../lib/search';
 import { buildFolderTree } from '../lib/workspace';
 import { BottomSheet } from './ui/BottomSheet';
@@ -210,7 +210,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return visibleNotes
       .filter(
         (n) =>
-          n.path.toLowerCase().includes(q) || n.content.toLowerCase().includes(q)
+          n.path.toLowerCase().includes(q) ||
+          parseNoteFrontmatter(n.content).body.toLowerCase().includes(q)
       )
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }, [query, visibleNotes]);

@@ -98,19 +98,37 @@ export function createRepoRegistry(options: RepoRegistryOptions = {}): RepoRegis
       if (rawList) {
         const parsed = JSON.parse(rawList);
         if (Array.isArray(parsed)) {
-          const valid = parsed
-            .filter(
-              (r): r is GitHubConfig =>
-                !!(r && typeof r.repo === 'string' && r.repo && typeof r.token === 'string' && r.token)
-            )
-            .map((r, idx) => ({
+          const filtered = parsed.filter(
+            (r): r is GitHubConfig =>
+              !!(r && typeof r.repo === 'string' && r.repo && typeof r.token === 'string' && r.token)
+          );
+          const explicitIds = new Set<string>();
+          for (const r of filtered) {
+            const trimmedId = typeof r.id === 'string' ? r.id.trim() : '';
+            if (trimmedId) explicitIds.add(trimmedId);
+          }
+          const assignedIds = new Set<string>();
+          const valid = filtered.map((r, idx) => {
+            const rawId = typeof r.id === 'string' ? r.id.trim() : '';
+            let id = rawId;
+            if (!id || assignedIds.has(id)) {
+              let candidate = idx === 0 && !assignedIds.has('default') && !explicitIds.has('default') ? 'default' : `repo_${idx}`;
+              let suffix = idx + 1;
+              while (assignedIds.has(candidate) || explicitIds.has(candidate)) {
+                candidate = `repo_${suffix++}`;
+              }
+              id = candidate;
+            }
+            assignedIds.add(id);
+            return {
               ...r,
-              id: r.id?.trim() || (idx === 0 ? 'default' : `repo_${idx}`),
+              id,
               repo: normalizeRepoInput(r.repo),
               branch: r.branch?.trim() || 'main',
               token: r.token.trim(),
               repoMode: r.repoMode || 'notes',
-            }));
+            };
+          });
           const savedActive = storage.getItem(ACTIVE_REPO_KEY);
           const activeRepoId =
             savedActive && valid.some((r) => r.id === savedActive)

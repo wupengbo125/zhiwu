@@ -502,4 +502,111 @@ describe('SyncEngine', () => {
     expect((await store.getNote('one/doc (本地副本).md', 'repo-a'))?.content).toBe('first-copy');
     expect((await store.getNote('one/doc (本地副本)-1.md', 'repo-a'))?.content).toBe('second-local');
   });
+
+  it('preserves newer in-flight local edits during 409 conflict reconciliation', async () => {
+    const store = createMemoryStore();
+    const { remote, hooks } = createMockRemote({
+      'one/a.md': { content: 'remote-v2', sha: 'remote-sha' },
+    });
+    await store.saveNote(
+      { path: 'one/a.md', content: 'v1-edit', sha: 'stale-sha', updatedAt: 10, status: 'dirty' },
+      'repo-a'
+    );
+    hooks.onPut = async (path) => {
+      if (path === 'one/a.md') {
+        await store.saveNote(
+          { path: 'one/a.md', content: 'v2-newer-user-edit', sha: 'stale-sha', updatedAt: 25, status: 'dirty' },
+          'repo-a'
+        );
+        throw new GitHubError(409, 'Conflict');
+      }
+    };
+
+    const engine = createSyncEngine({ store, remote, now: () => 50 });
+    await engine.sync(repoA);
+    expect((await store.getNote('one/a.md', 'repo-a'))?.content).toBe('v2-newer-user-edit');
+  });
+
+  it('deduplicates concurrent sync() calls on the same namespace and tracks failedPaths on pull errors', async () => {
+    const store = createMemoryStore();
+    let releaseFirstTree: (() => void) | null = null;
+    let treeCalls = 0;
+    const engine = createSyncEngine({
+      store,
+      now: () => 100,
+      remote: {
+        fetchTree: async () => {
+          treeCalls++;
+          if (treeCalls === 1) {
+            await new Promise<void>((resolve) => { releaseFirstTree = resolve; });
+          }
+          return { sha: 't1', truncated: false, tree: [{ path: 'one/broken.md', mode: '100644', sha: 'b1', type: 'blob', size: 10 }] };
+        },
+        fetchBlob: async () => { throw new Error('Network 500'); },
+        fetchFile: async () => ({ content: '', sha: '' }),
+        putFile: async () => ({ sha: '' }),
+        deleteFile: async () => {},
+      },
+    });
+
+    const p1 = engine.sync(repoA);
+    const p2 = engine.sync(repoA);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(engine.isSyncing('repo-a')).toBe(true);
+    releaseFirstTree!();
+    const [s1, s2] = await Promise.all([p1, p2]);
+    expect(treeCalls).toBe(1);
+    expect(s1.failed).toBe(1);
+    expect(s1.failedPaths).toEqual(['one/broken.md']);
+    expect(s2.failedPaths).toEqual(['one/broken.md']);
+    expect(engine.isSyncing('repo-a')).toBe(false);
+  });
+
+  it('inherits deleted tombstone sha when resolveConflict save-both reuses a tombstoned copy path', async () => {
+    const store = createMemoryStore();
+    await store.saveNote(
+      {
+        path: 'one/doc.md',
+        content: 'local',
+        sha: 'old',
+        updatedAt: 10,
+        status: 'conflict',
+        conflictRemoteContent: 'remote',
+        conflictRemoteSha: 'rsha',
+      },
+      'repo-a'
+    );
+    await store.saveNote(
+      { path: 'one/doc (本地副本).md', content: 'old copy', sha: 'tombstone-sha-999', updatedAt: 5, status: 'deleted' },
+      'repo-a'
+    );
+
+    const engine = createSyncEngine({ store, now: () => 200 });
+    await engine.resolveConflict(repoA, 'one/doc.md', 'save-both');
+    const copy = await store.getNote('one/doc (本地副本).md', 'repo-a');
+    expect(copy?.sha).toBe('tombstone-sha-999');
+    expect(copy?.status).toBe('dirty');
+  });
+
+  it('does not resurrect a locally deleted local-only note on 422/409 push conflict', async () => {
+    const store = createMemoryStore();
+    const { remote, hooks } = createMockRemote({
+      'one/a.md': { content: 'remote', sha: 'rsha' },
+    });
+    await store.saveNote(
+      { path: 'one/a.md', content: 'draft', updatedAt: 10, status: 'local-only' },
+      'repo-a'
+    );
+    hooks.onPut = async (path) => {
+      if (path === 'one/a.md') {
+        await store.removeNoteRecord(path, 'repo-a');
+        throw new GitHubError(422, 'Unprocessable Entity');
+      }
+    };
+    const engine = createSyncEngine({ store, remote, now: () => 50 });
+    const summary = await engine.sync(repoA);
+    expect(summary.conflicts).toBe(0);
+    expect((await store.getNote('one/a.md', 'repo-a'))?.content).toBe('remote');
+    expect((await store.getNote('one/a.md', 'repo-a'))?.status).toBe('synced');
+  });
 });

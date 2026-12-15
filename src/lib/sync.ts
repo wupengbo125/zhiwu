@@ -278,13 +278,30 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
   const now = options.now ?? (() => Date.now());
 
   const inFlightNamespaces = new Set<string>();
+  const inFlightSyncs = new Map<string, Promise<SyncSummary>>();
   const noteCheckTimes = new Map<string, number>();
 
-  async function sync(
+  function sync(
     config: GitHubConfig,
     onProgress?: (msg: string) => void
   ): Promise<SyncSummary> {
     const namespace = resolveSyncNamespace(config);
+    const existing = inFlightSyncs.get(namespace);
+    if (existing) return existing;
+    const task = runSync(config, namespace, onProgress).finally(() => {
+      if (inFlightSyncs.get(namespace) === task) {
+        inFlightSyncs.delete(namespace);
+      }
+    });
+    inFlightSyncs.set(namespace, task);
+    return task;
+  }
+
+  async function runSync(
+    config: GitHubConfig,
+    namespace: string,
+    onProgress?: (msg: string) => void
+  ): Promise<SyncSummary> {
     const repoMode: RepoMode = config.repoMode || 'notes';
 
     const summary: SyncSummary = {
@@ -399,8 +416,13 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
           if (isConflictStatus(err)) {
             try {
               const remoteFile = await remote.fetchFile(config, note.path);
+              const latestLocal = await store.getNote(note.path, namespace);
+              if (!latestLocal || latestLocal.status === 'deleted') {
+                localMap.delete(note.path);
+                continue;
+              }
               const { next, kind } = reconcileRemoteUpdate(
-                note,
+                latestLocal,
                 note.path,
                 remoteFile.content,
                 remoteFile.sha,
@@ -549,6 +571,7 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
               }
             } catch (err) {
               summary.failed++;
+              summary.failedPaths.push(blob.path);
               const msg = err instanceof Error ? err.message : '拉取失败';
               const existing = localMap.get(blob.path);
               if (existing) {
@@ -671,12 +694,15 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
     const allLocal = await store.getAllNotes(namespace);
     const occupied = allLocal.filter((n) => n.status !== 'deleted').map((n) => n.path);
     const copyPath = resolveCollisionSafePath(buildLocalCopyPath(path), occupied);
+    const tombstone = allLocal.find((n) => n.path === copyPath && n.status === 'deleted');
+    const inheritedSha = tombstone?.sha;
     await store.saveNote(
       {
         path: copyPath,
         content: note.content,
+        sha: inheritedSha,
         updatedAt: ts,
-        status: 'local-only',
+        status: inheritedSha ? 'dirty' : 'local-only',
       },
       namespace
     );

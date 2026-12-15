@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, Plus, Search, Star, X } from 'lucide-react';
 import type { NoteRecord } from '../types';
-import { getNoteDisplayTitle, getNotePreview } from '../lib/markdown';
+import { getNoteDisplayTitle, getNotePreview, parseNoteFrontmatter } from '../lib/markdown';
 
 interface CommandPaletteProps {
   notes: NoteRecord[];
@@ -43,7 +43,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     return sorted
       .filter(
         (n) =>
-          n.path.toLowerCase().includes(q) || n.content.toLowerCase().includes(q)
+          n.path.toLowerCase().includes(q) ||
+          parseNoteFrontmatter(n.content).body.toLowerCase().includes(q)
       )
       .slice(0, 20);
   }, [query, visibleNotes, pinnedPaths]);
@@ -143,7 +144,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     <div className="flex items-center gap-2 min-w-0">
                       <FileText className="w-3.5 h-3.5 text-paper-muted shrink-0" />
                       <span className="text-sm font-medium truncate">
-                        {getNoteDisplayTitle(note.path)}
+                        {getNoteDisplayTitle(note.path, note.content)}
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">

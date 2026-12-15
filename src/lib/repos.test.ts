@@ -102,4 +102,32 @@ describe('RepoRegistry', () => {
     expect(seenRepo).toBe('alice/private');
     expect(info.isPrivate).toBe(true);
   });
+
+  it('never synthesizes duplicate repo IDs when loading entries with missing IDs', () => {
+    const storage = createMemoryStorage();
+    storage.setItem(
+      REPOS_KEY,
+      JSON.stringify([
+        { id: 'repo_1', repo: 'u/r1', token: 't1' },
+        { repo: 'u/r2', token: 't2' },
+      ])
+    );
+    const registry = createRepoRegistry({ storage });
+    const loaded = registry.load();
+    const ids = loaded.repos.map((r) => r.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('deduplicates colliding explicit repo IDs when loading storage', () => {
+    const storage = createMemoryStorage();
+    storage.setItem(
+      REPOS_KEY,
+      JSON.stringify([
+        { id: 'repo_1', repo: 'u/r1', token: 't1' },
+        { id: 'repo_1', repo: 'u/r2', token: 't2' },
+      ])
+    );
+    const loaded = createRepoRegistry({ storage }).load();
+    expect(new Set(loaded.repos.map((r) => r.id)).size).toBe(2);
+  });
 });

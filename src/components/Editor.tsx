@@ -295,7 +295,8 @@ export const Editor: React.FC<EditorProps> = ({
   const isMobileWrite = isMobile && mode === 'write';
   const showTitleInput = useMemo(() => {
     if (!note || isCode) return false;
-    if (note.content === '') return true;
+    const strippedBody = parseNoteFrontmatter(note.content).body;
+    if (strippedBody.trim() === '') return true;
     return splitTitleAndBody(note.content).title.length > 0;
   }, [note, isCode]);
 
@@ -1334,10 +1335,10 @@ export const Editor: React.FC<EditorProps> = ({
             <button
               type="button"
               onClick={() => onChangeMode('read')}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium transition ${
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border-[0.5px] transition-colors ${
                 mode === 'read'
-                  ? 'bg-paper-surface text-paper-ink border-[0.5px] border-paper-border'
-                  : 'text-paper-muted hover:text-paper-ink'
+                  ? 'bg-paper-surface text-paper-ink border-paper-border'
+                  : 'border-transparent text-paper-muted hover:text-paper-ink'
               }`}
             >
               <Eye className="w-3.5 h-3.5" />
@@ -1346,10 +1347,10 @@ export const Editor: React.FC<EditorProps> = ({
             <button
               type="button"
               onClick={() => onChangeMode('write')}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium transition ${
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border-[0.5px] transition-colors ${
                 mode === 'write'
-                  ? 'bg-paper-surface text-paper-ink border-[0.5px] border-paper-border'
-                  : 'text-paper-muted hover:text-paper-ink'
+                  ? 'bg-paper-surface text-paper-ink border-paper-border'
+                  : 'border-transparent text-paper-muted hover:text-paper-ink'
               }`}
             >
               <Edit3 className="w-3.5 h-3.5" />
@@ -1358,10 +1359,10 @@ export const Editor: React.FC<EditorProps> = ({
             <button
               type="button"
               onClick={() => onChangeMode('split')}
-              className={`hidden lg:flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium transition ${
+              className={`hidden lg:flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border-[0.5px] transition-colors ${
                 mode === 'split'
-                  ? 'bg-paper-surface text-paper-ink border-[0.5px] border-paper-border'
-                  : 'text-paper-muted hover:text-paper-ink'
+                  ? 'bg-paper-surface text-paper-ink border-paper-border'
+                  : 'border-transparent text-paper-muted hover:text-paper-ink'
               }`}
             >
               <Columns className="w-3.5 h-3.5" />

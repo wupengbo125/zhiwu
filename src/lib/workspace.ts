@@ -190,7 +190,7 @@ export function createWorkspaceStore(options: WorkspaceStoreOptions = {}): Works
     createOptions: { initialContent?: string; repoMode?: RepoMode } = {}
   ): Promise<NoteRecord> {
     const repoMode = createOptions.repoMode ?? 'notes';
-    const desired = normalizeNotePath(rawPath, repoMode);
+    const desired = normalizeNotePath(rawPath, repoMode) || normalizeNotePath(`未命名-${now()}`, repoMode);
     const allNotes = await store.getAllNotes(namespace);
     const occupied = allNotes.filter((n) => n.status !== 'deleted').map((n) => n.path);
     const finalPath = resolveCollisionSafePath(desired, occupied);
@@ -273,7 +273,11 @@ export function createWorkspaceStore(options: WorkspaceStoreOptions = {}): Works
         deletedTombstoneSha.set(n.path, n.sha);
       }
     }
-    const fallback = delOptions.fallbackFolder === undefined ? DEFAULT_FOLDER : delOptions.fallbackFolder;
+    const rawFallback = delOptions.fallbackFolder === undefined ? DEFAULT_FOLDER : delOptions.fallbackFolder;
+    const fallback = rawFallback ? rawFallback.trim().replace(/^\/+|\/+$/g, '') : null;
+    if (fallback && (fallback === cleaned || fallback.startsWith(`${cleaned}/`))) {
+      return { movedCount: 0, relocatedPaths };
+    }
 
     for (const note of affected) {
       const baseName = note.path.split('/').pop() || note.path;

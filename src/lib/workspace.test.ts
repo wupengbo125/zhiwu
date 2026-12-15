@@ -171,4 +171,44 @@ describe('WorkspaceStore', () => {
     expect(relocated?.status).toBe('dirty');
     expect(relocated?.content).toBe('from-work');
   });
+
+  it('treats deleteFolder as a safe no-op when fallbackFolder equals folderPath (e.g. default one)', async () => {
+    const store = createMemoryStore();
+    const ws = createWorkspaceStore({ store, now: () => 950 });
+
+    await store.saveNote(
+      { path: 'one/synced.md', content: '# Synced', sha: 'sha1', updatedAt: 1, status: 'synced' },
+      'ns1'
+    );
+    await store.saveNote(
+      { path: 'one/local.md', content: '# Local', updatedAt: 2, status: 'local-only' },
+      'ns1'
+    );
+
+    const res = await ws.deleteFolder('ns1', 'one');
+    expect(res.movedCount).toBe(0);
+    expect((await store.getNote('one/synced.md', 'ns1'))?.status).toBe('synced');
+    expect((await store.getNote('one/local.md', 'ns1'))?.status).toBe('local-only');
+  });
+
+  it('never persists an empty note path when createNote receives slash-only input', async () => {
+    const store = createMemoryStore();
+    const ws = createWorkspaceStore({ store, now: () => 950 });
+
+    const created = await ws.createNote('ns1', '///');
+    expect(created.path.length).toBeGreaterThan(0);
+    expect(created.path).not.toBe('');
+  });
+
+  it('treats deleteFolder as a safe no-op when fallbackFolder is a descendant of folderPath', async () => {
+    const store = createMemoryStore();
+    const ws = createWorkspaceStore({ store, now: () => 960 });
+    await store.saveNote(
+      { path: 'work/archive/keep.md', content: '# Keep', sha: 'sha-k', updatedAt: 1, status: 'synced' },
+      'ns1'
+    );
+    const res = await ws.deleteFolder('ns1', 'work', { fallbackFolder: 'work/archive' });
+    expect(res.movedCount).toBe(0);
+    expect((await store.getNote('work/archive/keep.md', 'ns1'))?.status).toBe('synced');
+  });
 });

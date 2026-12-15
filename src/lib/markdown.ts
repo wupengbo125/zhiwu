@@ -24,7 +24,36 @@ export interface NoteFrontmatterResult {
   updated: string | null;
 }
 
-const FRONTMATTER_RE = /^(\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$))(?:\r?\n)?([\s\S]*)$/;
+const FRONTMATTER_RE = /^(\uFEFF?---\r?\n(?:([\s\S]*?)\r?\n)?---(?:\r?\n|$))(?:\r?\n)?([\s\S]*)$/;
+
+function isValidFrontmatterYaml(innerYaml: string): boolean {
+  const lines = innerYaml.split(/\r?\n/).filter((line) => line.trim() !== '');
+  if (lines.length === 0) return true;
+  let hasKeyValue = false;
+  for (const line of lines) {
+    if (/^[a-zA-Z0-9_-]+\s*:/.test(line)) {
+      hasKeyValue = true;
+      continue;
+    }
+    if (/^\s+/.test(line) || /^-\s+/.test(line) || /^#(?:\s|$)/.test(line)) {
+      continue;
+    }
+    return false;
+  }
+  return hasKeyValue;
+}
+
+function matchNoteFrontmatter(content: string): { rawBlock: string; innerYaml: string; body: string } | null {
+  const match = content.match(FRONTMATTER_RE);
+  if (!match) return null;
+  const innerYaml = match[2] ?? '';
+  if (!isValidFrontmatterYaml(innerYaml)) return null;
+  return {
+    rawBlock: match[1].replace(/\r?\n$/, ''),
+    innerYaml,
+    body: match[3],
+  };
+}
 
 function escapeHtmlText(text: string): string {
   return text
@@ -62,14 +91,12 @@ export function parseNoteFrontmatter(content: string): NoteFrontmatterResult {
   if (!content) {
     return { frontmatter: null, body: '', created: null, updated: null };
   }
-  const match = content.match(FRONTMATTER_RE);
+  const match = matchNoteFrontmatter(content);
   if (!match) {
     return { frontmatter: null, body: content, created: null, updated: null };
   }
 
-  const rawBlock = match[1].replace(/\r?\n$/, '');
-  const innerYaml = match[2];
-  const body = match[3];
+  const { rawBlock, innerYaml, body } = match;
 
   let created: string | null = null;
   let updated: string | null = null;
@@ -111,14 +138,14 @@ export function parseNoteFrontmatter(content: string): NoteFrontmatterResult {
 export function upsertNoteTimestamps(content: string, now: Date = new Date()): string {
   if (!content || !content.trim()) return content;
   const stamp = formatNoteTimestamp(now);
-  const match = content.match(FRONTMATTER_RE);
+  const match = matchNoteFrontmatter(content);
 
   if (!match) {
     return `---\ncreated: ${stamp}\nupdated: ${stamp}\n---\n\n${content}`;
   }
 
-  const innerLines = match[2].split(/\r?\n/);
-  const body = match[3];
+  const innerLines = match.innerYaml ? match.innerYaml.split(/\r?\n/) : [];
+  const body = match.body;
   let hasCreated = false;
   let hasUpdated = false;
 
@@ -126,11 +153,18 @@ export function upsertNoteTimestamps(content: string, now: Date = new Date()): s
     const kv = line.match(/^([a-zA-Z0-9_-]+)\s*:/);
     if (!kv) return line;
     const key = kv[1].toLowerCase();
-    if (key === 'created' || key === 'created_at' || key === 'createdat') {
+    if (key === 'created' || key === 'created_at' || key === 'createdat' || key === 'date') {
       hasCreated = true;
-      return line;
+      const val = unquoteYamlValue(line.slice(kv[0].length));
+      return val ? line : `${kv[1]}: ${stamp}`;
     }
-    if (key === 'updated' || key === 'updated_at' || key === 'updatedat') {
+    if (
+      key === 'updated' ||
+      key === 'updated_at' ||
+      key === 'updatedat' ||
+      key === 'lastmod' ||
+      key === 'modified'
+    ) {
       hasUpdated = true;
       return `${kv[1]}: ${stamp}`;
     }
@@ -264,7 +298,7 @@ export function extractHeadings(md: string): HeadingItem[] {
   const { body } = parseNoteFrontmatter(md || '');
 
   mapLinesOutsideFences(body, (line) => {
-    const match = line.match(/^(#{1,3})\s+(.+?)\s*#*$/);
+    const match = line.match(/^\s{0,3}(#{1,3})\s+(.+?)\s*#*$/);
     if (match) {
       const level = match[1].length;
       const text = match[2].replace(/[*_`~[\]]/g, '').trim();
@@ -291,12 +325,21 @@ export function renderMarkdown(md: string): string {
   const raw = marked.parse(preprocessed, { async: false }) as string;
   let safe = sanitizeHtml(raw);
 
-  // Only assign TOC IDs to top-level headings (matching extractHeadings), skipping headings inside blockquotes
+  // Only assign TOC IDs to top-level headings (matching extractHeadings), tracking nested <blockquote> depth
   let hIdx = 0;
-  const bqParts = safe.split(/(<blockquote[\s\S]*?<\/blockquote>)/gi);
-  safe = bqParts
-    .map((part, i) => {
-      if (i % 2 === 1) return part;
+  let bqDepth = 0;
+  safe = safe
+    .split(/(<\/?blockquote\b[^>]*>)/gi)
+    .map((part) => {
+      if (/^<blockquote\b/i.test(part)) {
+        bqDepth++;
+        return part;
+      }
+      if (/^<\/blockquote\b/i.test(part)) {
+        if (bqDepth > 0) bqDepth--;
+        return part;
+      }
+      if (bqDepth > 0) return part;
       return part.replace(/<h([1-3])>([\s\S]*?)<\/h\1>/gi, (_m, level: string, inner: string) => {
         const id = `zhiwu-h-${hIdx++}`;
         return `<h${level} id="${id}">${inner}</h${level}>`;
@@ -306,11 +349,13 @@ export function renderMarkdown(md: string): string {
 
   let taskIdx = 0;
   safe = safe.replace(
-    /<input\s+([^>]*?)type="checkbox"([^>]*?)>/gi,
-    (_match, before: string, after: string) => {
-      const checked = /checked/i.test(before + after) ? 'checked' : '';
+    /(<li[^>]*>\s*(?:<p>\s*)?)<input\s+([^>]*?)type="checkbox"([^>]*?)>/gi,
+    (_match, liPrefix: string, before: string, after: string) => {
+      const attrs = before + after;
+      if (!/disabled/i.test(attrs)) return _match;
+      const checked = /checked/i.test(attrs) ? 'checked' : '';
       const idx = taskIdx++;
-      return `<input type="checkbox" ${checked} data-task-index="${idx}" class="zhiwu-task-checkbox" />`;
+      return `${liPrefix}<input type="checkbox" ${checked} data-task-index="${idx}" class="zhiwu-task-checkbox" />`;
     }
   );
 
@@ -333,11 +378,29 @@ export function renderMarkdown(md: string): string {
       metaParts.push(`<span>更新于 ${escapeHtmlText(updated)}</span>`);
     }
     const metaInner = metaParts.join('<span class="zhiwu-note-meta-sep" aria-hidden="true">·</span>');
-    const h1Match = safe.match(/<h1[^>]*>[\s\S]*?<\/h1>/i);
-    if (h1Match && h1Match.index !== undefined) {
-      const insertAt = h1Match.index + h1Match[0].length;
-      const metaHtml = `<div class="zhiwu-note-meta">${metaInner}</div>`;
-      safe = safe.slice(0, insertAt) + metaHtml + safe.slice(insertAt);
+    let metaBqDepth = 0;
+    let insertedAfterH1 = false;
+    const metaPartsSplit = safe.split(/(<\/?blockquote\b[^>]*>)/gi).map((part) => {
+      if (/^<blockquote\b/i.test(part)) {
+        metaBqDepth++;
+        return part;
+      }
+      if (/^<\/blockquote\b/i.test(part)) {
+        if (metaBqDepth > 0) metaBqDepth--;
+        return part;
+      }
+      if (metaBqDepth > 0 || insertedAfterH1) return part;
+      const h1Match = part.match(/<h1[^>]*>[\s\S]*?<\/h1>/i);
+      if (h1Match && h1Match.index !== undefined) {
+        insertedAfterH1 = true;
+        const insertAt = h1Match.index + h1Match[0].length;
+        const metaHtml = `<div class="zhiwu-note-meta">${metaInner}</div>`;
+        return part.slice(0, insertAt) + metaHtml + part.slice(insertAt);
+      }
+      return part;
+    });
+    if (insertedAfterH1) {
+      safe = metaPartsSplit.join('');
     } else {
       const metaHtml = `<div class="zhiwu-note-meta zhiwu-note-meta-top">${metaInner}</div>`;
       safe = metaHtml + safe;
@@ -351,14 +414,16 @@ export function renderMarkdown(md: string): string {
  * Toggle the Nth GFM task checkbox outside fenced code blocks.
  */
 export function toggleMarkdownTask(md: string, targetIndex: number): string {
+  const { frontmatter, body } = parseNoteFrontmatter(md || '');
   let idx = 0;
-  return mapLinesOutsideFences(md, (line) => {
-    const match = line.match(/^(\s*[-*+]\s+\[)([ xX])(\])(.*)$/);
+  const toggledBody = mapLinesOutsideFences(body, (line) => {
+    const match = line.match(/^(\s*(?:>\s*)*(?:[-*+]|\d+\.)\s+\[)([ xX])(\])(.*)$/);
     if (!match) return line;
     if (idx++ !== targetIndex) return line;
     const next = match[2] === ' ' ? 'x' : ' ';
     return `${match[1]}${next}${match[3]}${match[4]}`;
   });
+  return attachFrontmatter(frontmatter, toggledBody);
 }
 
 export function stripMarkdownLineDecorators(line: string): string {
@@ -376,7 +441,7 @@ export function stripMarkdownLineDecorators(line: string): string {
 export function splitTitleAndBody(content: string): { title: string; body: string } {
   if (!content) return { title: '', body: '' };
   const { body: stripped } = parseNoteFrontmatter(content);
-  const match = stripped.match(/^#\s+([^\n]*)(?:\r?\n)?(?:\r?\n)?([\s\S]*)$/);
+  const match = stripped.match(/^#\s+([^\r\n]*)(?:\r?\n)?(?:\r?\n)?([\s\S]*)$/);
   if (match) {
     return { title: match[1], body: match[2] };
   }
@@ -384,7 +449,7 @@ export function splitTitleAndBody(content: string): { title: string; body: strin
 }
 
 export function joinTitleAndBody(title: string, body: string): string {
-  const trimmedTitle = title.replace(/\r?\n/g, ' ');
+  const trimmedTitle = title.replace(/\r\n|\r|\n/g, ' ');
   if (!trimmedTitle && !body) return '';
   if (!trimmedTitle) return body;
   if (!body) return `# ${trimmedTitle}\n\n`;
@@ -407,7 +472,7 @@ export function resolvePreviewAnchor(
   caretHint?: PreviewCaretHint | null
 ): PreviewAnchorResolution {
   const normTitle = stripMarkdownLineDecorators(title);
-  if (!isCode && title && snippet && normTitle && (normTitle === snippet || snippet.includes(normTitle))) {
+  if (!isCode && title && snippet && normTitle && normTitle === snippet) {
     return { target: 'title' };
   }
 
@@ -633,7 +698,8 @@ export function resolveCollisionSafePath(
   }
   if (!occupied.has(desiredPath)) return desiredPath;
 
-  const hasExt = /\.[^./]+$/.test(desiredPath);
+  const baseName = desiredPath.split('/').pop() || desiredPath;
+  const hasExt = /.+\.[^./]+$/.test(baseName);
   let idx = 1;
   let candidate = desiredPath;
   while (occupied.has(candidate)) {

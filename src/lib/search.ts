@@ -1,3 +1,5 @@
+import { parseNoteFrontmatter } from './markdown';
+
 export interface TextMatch {
   start: number;
   end: number;
@@ -82,12 +84,13 @@ export function extractSearchSnippets(
   contextChars = 22
 ): NoteSearchHit {
   const q = query.trim();
-  if (!q || !content) return { totalMatches: 0, snippets: [] };
+  const searchable = parseNoteFrontmatter(content || '').body;
+  if (!q || !searchable) return { totalMatches: 0, snippets: [] };
 
-  const matches = findTextMatches(content, q);
+  const matches = findTextMatches(searchable, q);
   if (matches.length === 0) return { totalMatches: 0, snippets: [] };
 
-  const lines = content.split('\n');
+  const lines = searchable.split('\n');
   const seenLines = new Set<number>();
   const snippets: SearchSnippet[] = [];
   const lowerQuery = q.toLowerCase();
@@ -165,7 +168,18 @@ function highlightHtmlTextSegment(
     rawEnds.push(i + 1);
   }
 
-  const lowerDecoded = decoded.toLowerCase();
+  let lowerDecoded = '';
+  const lowerRawStarts: number[] = [];
+  const lowerRawEnds: number[] = [];
+  for (let i = 0; i < decoded.length; i++) {
+    const lowered = decoded[i].toLowerCase();
+    for (let j = 0; j < lowered.length; j++) {
+      lowerDecoded += lowered[j];
+      lowerRawStarts.push(rawStarts[i]);
+      lowerRawEnds.push(rawEnds[i]);
+    }
+  }
+
   const qLen = lowerQuery.length;
   let pos = lowerDecoded.indexOf(lowerQuery, 0);
   if (pos === -1) return rawText;
@@ -174,8 +188,8 @@ function highlightHtmlTextSegment(
   let rawCursor = 0;
 
   while (pos !== -1) {
-    const rStart = rawStarts[pos];
-    const rEnd = rawEnds[pos + qLen - 1];
+    const rStart = lowerRawStarts[pos];
+    const rEnd = lowerRawEnds[pos + qLen - 1];
     if (rStart > rawCursor) {
       out += rawText.slice(rawCursor, rStart);
     }
@@ -208,20 +222,27 @@ export function highlightHtmlMatches(
   const parts = html.split(/(<[^>]+>)/g);
   let count = 0;
   let skipDepth = 0;
+  let skipMetaDivDepth = 0;
 
   const out = parts.map((part, i) => {
     if (i % 2 === 1) {
-      // HTML tag token: track <button> / <svg> / <style> / <script> depth so we never touch UI controls
+      // HTML tag token: track <button> / <svg> / <style> / <script> and .zhiwu-note-meta depth
       const lower = part.toLowerCase();
       if (/^<(button|svg|style|script)\b/.test(lower) && !/\/>$/.test(lower)) {
         skipDepth++;
       } else if (/^<\/(button|svg|style|script)\b/.test(lower) && skipDepth > 0) {
         skipDepth--;
+      } else if (/^<div\b/.test(lower) && !/\/>$/.test(lower)) {
+        if (skipMetaDivDepth > 0 || /\bzhiwu-note-meta\b/.test(lower)) {
+          skipMetaDivDepth++;
+        }
+      } else if (/^<\/div\b/.test(lower) && skipMetaDivDepth > 0) {
+        skipMetaDivDepth--;
       }
       return part;
     }
 
-    if (skipDepth > 0 || !part) return part;
+    if (skipDepth > 0 || skipMetaDivDepth > 0 || !part) return part;
 
     return highlightHtmlTextSegment(part, lowerQuery, () => count++);
   });
