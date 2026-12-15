@@ -229,9 +229,30 @@ export default function App() {
     dir: 'open' | 'close';
     startX: number;
     startY: number;
+    startTime: number;
     samples: { x: number; t: number }[];
     locked: 'none' | 'h' | 'v';
   } | null>(null);
+
+  const hasActiveTextSelection = () => {
+    if (typeof window === 'undefined') return false;
+    const sel = window.getSelection?.();
+    return Boolean(sel && !sel.isCollapsed && sel.toString().length > 0);
+  };
+
+  // 长按选中正文准备复制时，立即取消拉出目录手势，避免右滑扩选文字把目录抽屉拉出来
+  useEffect(() => {
+    const onSelectionChange = () => {
+      if (hasActiveTextSelection() && edgeGestureRef.current?.dir === 'open') {
+        if (edgeGestureRef.current.locked === 'h') {
+          drawerX.set(-drawerWidth);
+        }
+        edgeGestureRef.current = null;
+      }
+    };
+    document.addEventListener('selectionchange', onSelectionChange);
+    return () => document.removeEventListener('selectionchange', onSelectionChange);
+  }, [drawerX, drawerWidth]);
 
   const computeEdgeVelocity = (samples: { x: number; t: number }[]): number => {
     if (samples.length < 2) return 0;
@@ -253,6 +274,11 @@ export default function App() {
     const now = performance.now();
     if (!mobileDrawerOpen) {
       if (mode === 'write') return;
+      // 正文已选中文本（准备复制/拖动选区手柄）时，禁止触发目录右滑手势
+      if (hasActiveTextSelection()) {
+        edgeGestureRef.current = null;
+        return;
+      }
       // 如果手指落在横向可滚动的代码/表格区域内，且还没滑回最左侧，先让内容滚回最左再拉出目录
       let el = e.target as HTMLElement | null;
       while (el && el !== document.body) {
@@ -266,6 +292,7 @@ export default function App() {
         dir: 'open',
         startX: t.clientX,
         startY: t.clientY,
+        startTime: now,
         samples: [{ x: t.clientX, t: now }],
         locked: 'none',
       };
@@ -280,6 +307,7 @@ export default function App() {
         dir: 'close',
         startX: t.clientX,
         startY: t.clientY,
+        startTime: now,
         samples: [{ x: t.clientX, t: now }],
         locked: 'none',
       };
@@ -289,12 +317,24 @@ export default function App() {
   const handleRootTouchMove = (e: React.TouchEvent) => {
     const g = edgeGestureRef.current;
     if (!g || settingsOpen || paletteOpen) return;
+    if (g.dir === 'open' && hasActiveTextSelection()) {
+      if (g.locked === 'h') {
+        drawerX.set(-drawerWidth);
+      }
+      edgeGestureRef.current = null;
+      return;
+    }
     const t = e.touches[0];
     const dx = t.clientX - g.startX;
     const dy = t.clientY - g.startY;
 
     if (g.locked === 'none') {
       if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      // 手指长按停留超过 320ms 后才开始滑动，属于长按选字/复制手势，不拉出目录
+      if (g.dir === 'open' && performance.now() - g.startTime > 320) {
+        edgeGestureRef.current = null;
+        return;
+      }
       const isHoriz = Math.abs(dx) > Math.abs(dy) * 1.15;
       if (!isHoriz) {
         g.locked = 'v';
@@ -1402,6 +1442,7 @@ export default function App() {
         onToggleToc={() => setShowToc((v) => !v)}
         onTogglePin={handleTogglePin}
         onChangeMode={handleChangeMode}
+        onCancelEdit={() => setMode('read')}
         onChangeContent={handleChangeContent}
         flushDraftRef={flushEditorDraftRef}
         discardDraftRef={discardEditorDraftRef}

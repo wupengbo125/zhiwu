@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bold,
@@ -65,6 +65,7 @@ interface EditorProps {
   onToggleToc: () => void;
   onTogglePin: (path: string) => void;
   onChangeMode: (mode: EditorMode) => void;
+  onCancelEdit?: () => void;
   onChangeContent: (path: string, content: string) => Promise<void> | void;
   flushDraftRef?: React.MutableRefObject<(() => Promise<string | null>) | null>;
   discardDraftRef?: React.MutableRefObject<(() => void) | null>;
@@ -94,6 +95,24 @@ function fileToBase64(file: File): Promise<string> {
   });
 }
 
+function scrollTextareaCaretIntoView(el: HTMLTextAreaElement, forceCenter = false) {
+  const pos = el.selectionStart ?? 0;
+  const val = el.value;
+  const totalLines = Math.max(1, val.split('\n').length);
+  const currentLine = val.slice(0, pos).split('\n').length - 1;
+  const lineRatio = totalLines > 1 ? currentLine / (totalLines - 1) : 0;
+  const approxCaretY = lineRatio * el.scrollHeight;
+  const margin = Math.min(80, el.clientHeight * 0.25);
+
+  if (
+    forceCenter ||
+    approxCaretY < el.scrollTop + margin ||
+    approxCaretY > el.scrollTop + el.clientHeight - margin
+  ) {
+    el.scrollTop = Math.max(0, Math.round(approxCaretY - el.clientHeight * 0.38));
+  }
+}
+
 export const Editor: React.FC<EditorProps> = ({
   note,
   mode,
@@ -107,6 +126,7 @@ export const Editor: React.FC<EditorProps> = ({
   onToggleToc,
   onTogglePin,
   onChangeMode,
+  onCancelEdit,
   onChangeContent,
   flushDraftRef,
   discardDraftRef,
@@ -142,8 +162,11 @@ export const Editor: React.FC<EditorProps> = ({
   const [uploadingImage, setUploadingImage] = useState(false);
   const [draftWordCount, setDraftWordCount] = useState(0);
   const [draftRevision, setDraftRevision] = useState(0);
+  const [isDraftDirty, setIsDraftDirty] = useState(false);
+  const [showTitleInput, setShowTitleInput] = useState(false);
   const [splitPreviewContent, setSplitPreviewContent] = useState<string | null>(null);
   const lastLoadedContentRef = useRef<string | null>(null);
+  const prevViewportHeightRef = useRef<number | null>(null);
 
   // Track mobile breakpoint & exact visualViewport box for single-scroll keyboard-safe write mode
   const [isMobile, setIsMobile] = useState(() =>
@@ -258,6 +281,7 @@ export const Editor: React.FC<EditorProps> = ({
   useEffect(() => {
     if (!isMobileWrite) {
       setViewportBox(null);
+      prevViewportHeightRef.current = null;
       return;
     }
 
@@ -265,16 +289,30 @@ export const Editor: React.FC<EditorProps> = ({
     const prevBodyOverflow = document.body.style.overflow;
     document.documentElement.style.overflow = 'hidden';
     document.body.style.overflow = 'hidden';
+    // 进入固定视口编辑态时先将外层 window 归零，防止 iOS 软键盘弹起时把固定层和 textarea 顶回顶部
+    window.scrollTo(0, 0);
 
     const updateBox = () => {
       const vv = window.visualViewport;
-      if (vv) {
-        setViewportBox({
-          top: Math.max(0, Math.round(vv.offsetTop)),
-          height: Math.round(vv.height),
+      const nextBox = vv
+        ? {
+            top: Math.max(0, Math.round(vv.offsetTop)),
+            height: Math.round(vv.height),
+          }
+        : { top: 0, height: window.innerHeight };
+
+      const prevH = prevViewportHeightRef.current;
+      prevViewportHeightRef.current = nextBox.height;
+      setViewportBox(nextBox);
+
+      // 当软键盘弹出导致可视高度缩小时，确保当前光标所在行留在视野内，不被 iOS 重置到文件头
+      if (prevH !== null && nextBox.height < prevH - 60) {
+        requestAnimationFrame(() => {
+          const el = textareaRef.current;
+          if (el && document.activeElement === el) {
+            scrollTextareaCaretIntoView(el);
+          }
         });
-      } else {
-        setViewportBox({ top: 0, height: window.innerHeight });
       }
     };
 
@@ -307,6 +345,8 @@ export const Editor: React.FC<EditorProps> = ({
       draftBodyRef.current = body;
       lastLoadedContentRef.current = content;
       dirtyRef.current = false;
+      setIsDraftDirty(false);
+      setShowTitleInput(!codeMode && (content === '' || title.length > 0));
       setDraftWordCount(content.replace(/\s+/g, '').length);
       setDraftRevision((r) => r + 1);
       if (titleInputRef.current) {
@@ -322,23 +362,31 @@ export const Editor: React.FC<EditorProps> = ({
     [mode]
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!note) {
       dirtyRef.current = false;
+      setIsDraftDirty(false);
       activeNotePathRef.current = null;
       lastLoadedContentRef.current = null;
       return;
     }
-    if (!isEditing) return;
+    if (!isEditing) {
+      setIsDraftDirty(false);
+      return;
+    }
     const { title, body } = isCode
       ? { title: '', body: note.content }
       : splitTitleAndBody(note.content);
+
+    const shouldShowTitle = !isCode && (note.content === '' || title.length > 0);
+    setShowTitleInput(shouldShowTitle);
 
     activeNotePathRef.current = note.path;
     draftTitleRef.current = title;
     draftBodyRef.current = body;
     lastLoadedContentRef.current = note.content;
     dirtyRef.current = false;
+    setIsDraftDirty(false);
     setDraftWordCount(note.content.replace(/\s+/g, '').length);
     setDraftRevision((r) => r + 1);
 
@@ -362,23 +410,41 @@ export const Editor: React.FC<EditorProps> = ({
       const ratio = anchor.ratio;
 
       const resolved = resolvePreviewAnchor(title, body, isCode, snippet, ratio);
-      if (resolved.target === 'title') {
-        requestAnimationFrame(() => {
+      if (resolved.target === 'title' && shouldShowTitle) {
+        const focusTitle = () => {
           const tEl = titleInputRef.current;
           if (!tEl) return;
+          tEl.value = title;
           tEl.focus();
           tEl.setSelectionRange(tEl.value.length, tEl.value.length);
-        });
+        };
+        focusTitle();
+        requestAnimationFrame(focusTitle);
       } else {
+        const charPos = resolved.target === 'body' ? resolved.charPos : 0;
+        const lineRatio = resolved.target === 'body' ? resolved.lineRatio : ratio;
+        const applyCaretAndScroll = () => {
+          const el = textareaRef.current;
+          if (!el) return;
+          if (el.value !== body) el.value = body;
+          el.focus({ preventScroll: true });
+          el.setSelectionRange(charPos, charPos);
+          const targetScroll = Math.max(
+            0,
+            Math.round(lineRatio * el.scrollHeight - el.clientHeight * 0.35)
+          );
+          el.scrollTop = targetScroll;
+        };
+        // 同步执行一次以尽量满足 iOS 用户手势栈内的 focus 要求，并在布局稳定后再校正一次 scrollTop
+        applyCaretAndScroll();
         requestAnimationFrame(() => {
+          applyCaretAndScroll();
           requestAnimationFrame(() => {
             const el = textareaRef.current;
             if (!el) return;
-            el.focus();
-            el.setSelectionRange(resolved.charPos, resolved.charPos);
             const targetScroll = Math.max(
               0,
-              Math.round(resolved.lineRatio * el.scrollHeight - el.clientHeight * 0.35)
+              Math.round(lineRatio * el.scrollHeight - el.clientHeight * 0.35)
             );
             el.scrollTop = targetScroll;
           });
@@ -413,6 +479,7 @@ export const Editor: React.FC<EditorProps> = ({
     if (!path || !dirtyRef.current) return null;
     const fullContent = getCurrentDraftFullContent();
     dirtyRef.current = false;
+    setIsDraftDirty(false);
     lastLoadedContentRef.current = fullContent;
     await onChangeContent(path, fullContent);
     return fullContent;
@@ -432,6 +499,7 @@ export const Editor: React.FC<EditorProps> = ({
       splitDebounceRef.current = null;
     }
     dirtyRef.current = false;
+    setIsDraftDirty(false);
     if (note && isEditing) {
       syncDomFromContent(note.content, isCode);
     }
@@ -445,8 +513,18 @@ export const Editor: React.FC<EditorProps> = ({
     };
   }, [discardDraft, discardDraftRef]);
 
+  const handleCancelEdit = useCallback(() => {
+    discardDraft();
+    if (onCancelEdit) {
+      onCancelEdit();
+    } else {
+      onChangeMode('read');
+    }
+  }, [discardDraft, onCancelEdit, onChangeMode]);
+
   const markDraftDirty = useCallback(() => {
     dirtyRef.current = true;
+    setIsDraftDirty(true);
     const full = getCurrentDraftFullContent();
     setDraftWordCount(full.replace(/\s+/g, '').length);
     setDraftRevision((r) => r + 1);
@@ -801,7 +879,7 @@ export const Editor: React.FC<EditorProps> = ({
         ? '同步冲突'
         : isSyncing
           ? '同步中'
-          : note?.status === 'dirty' || note?.status === 'local-only'
+          : (isEditing && isDraftDirty) || note?.status === 'dirty' || note?.status === 'local-only'
             ? '待同步'
             : '已同步';
 
@@ -810,9 +888,11 @@ export const Editor: React.FC<EditorProps> = ({
       ? 'bg-red-500'
       : isSyncing
         ? 'bg-paper-muted animate-pulse'
-        : githubConfig && note?.status === 'synced'
-          ? 'bg-emerald-500'
-          : 'bg-paper-muted/55';
+        : isEditing && isDraftDirty
+          ? 'bg-amber-400'
+          : githubConfig && note?.status === 'synced'
+            ? 'bg-emerald-500'
+            : 'bg-paper-muted/55';
 
   const currentFolderLabel = note?.path.includes('/')
     ? note.path.split('/').slice(0, -1).join('/')
@@ -934,37 +1014,53 @@ export const Editor: React.FC<EditorProps> = ({
                 </button>
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={startRename}
-                className={`min-w-0 truncate py-1 px-0.5 flex items-center gap-1.5 text-left transition-[opacity,transform] duration-200 ${
-                  showMobileHeaderTitle
-                    ? 'opacity-100 translate-y-0'
-                    : 'opacity-0 translate-y-1 pointer-events-none'
-                }`}
-                aria-hidden={!showMobileHeaderTitle}
-                tabIndex={showMobileHeaderTitle ? 0 : -1}
-                title={syncBadgeLabel}
-              >
-                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${syncDotClass}`} />
-                <span className="text-[14.5px] font-semibold truncate text-paper-ink">
-                  {getNoteDisplayTitle(note.path, note.content)}
-                </span>
-                {isPinned && <Star className="w-3 h-3 text-paper-accent fill-current shrink-0" />}
-              </button>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors ${syncDotClass}`}
+                  title={syncBadgeLabel}
+                  aria-label={syncBadgeLabel}
+                />
+                <button
+                  type="button"
+                  onClick={startRename}
+                  className={`min-w-0 truncate py-1 px-0.5 flex items-center gap-1.5 text-left transition-[opacity,transform] duration-200 ${
+                    showMobileHeaderTitle
+                      ? 'opacity-100 translate-y-0'
+                      : 'opacity-0 translate-y-1 pointer-events-none'
+                  }`}
+                  aria-hidden={!showMobileHeaderTitle}
+                  tabIndex={showMobileHeaderTitle ? 0 : -1}
+                  title={syncBadgeLabel}
+                >
+                  <span className="text-[14.5px] font-semibold truncate text-paper-ink">
+                    {getNoteDisplayTitle(note.path, note.content)}
+                  </span>
+                  {isPinned && <Star className="w-3 h-3 text-paper-accent fill-current shrink-0" />}
+                </button>
+              </div>
             )}
           </div>
 
           <div className="flex items-center gap-0.5 shrink-0">
             {mode === 'write' ? (
-              <button
-                type="button"
-                onClick={() => onChangeMode('read')}
-                className="h-9 px-2.5 rounded-full text-[15px] font-semibold text-paper-accent active:bg-paper-sub transition"
-                aria-label="完成编辑"
-              >
-                完成
-              </button>
+              <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={handleCancelEdit}
+                  className="h-9 px-2 rounded-full text-[14.5px] font-medium text-paper-muted active:bg-paper-sub transition-colors"
+                  aria-label="取消编辑"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeMode('read')}
+                  className="h-9 px-2.5 rounded-full text-[15px] font-semibold text-paper-accent active:bg-paper-sub transition-colors"
+                  aria-label="完成编辑"
+                >
+                  完成
+                </button>
+              </div>
             ) : (
               <button
                 type="button"
@@ -1052,6 +1148,16 @@ export const Editor: React.FC<EditorProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {isEditing && isDraftDirty && (
+            <button
+              type="button"
+              onClick={handleCancelEdit}
+              className="px-2.5 py-1 rounded-lg text-xs font-medium text-paper-muted hover:text-paper-ink hover:bg-paper-sub transition-colors"
+              title="放弃本次修改并退出编辑"
+            >
+              取消
+            </button>
+          )}
           <div className="flex items-center rounded-xl bg-paper-sub p-0.5 border border-paper-border">
             <button
               type="button"
@@ -1347,12 +1453,12 @@ export const Editor: React.FC<EditorProps> = ({
             <div
               className={`flex-1 min-h-0 flex flex-col w-full ${widthClass} mx-auto px-5 md:px-12 pt-3 md:pt-7`}
             >
-              {/* Title Input (uncontrolled, Markdown notes only) */}
-              {!isCode && (
+              {/* Title Input (uncontrolled, only shown for brand-new blank notes or notes starting with # H1) */}
+              {!isCode && showTitleInput && (
                 <input
                   ref={titleInputRef}
                   type="text"
-                  defaultValue=""
+                  defaultValue={draftTitleRef.current}
                   onInput={markDraftDirty}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
@@ -1368,8 +1474,15 @@ export const Editor: React.FC<EditorProps> = ({
               {/* Body Textarea — the ONLY scrollable surface in mobile write mode */}
               <textarea
                 ref={textareaRef}
-                defaultValue=""
+                defaultValue={draftBodyRef.current}
                 onInput={markDraftDirty}
+                onFocus={(e) => {
+                  const el = e.currentTarget;
+                  if (isMobileWrite) {
+                    window.scrollTo(0, 0);
+                    requestAnimationFrame(() => scrollTextareaCaretIntoView(el));
+                  }
+                }}
                 onKeyDown={handleTextareaKeyDown}
                 onPaste={handlePaste}
                 placeholder="开始写正文，支持 Markdown..."
