@@ -231,12 +231,20 @@ export function joinTitleAndBody(title: string, body: string): string {
   return `# ${trimmedTitle}\n\n${body}`;
 }
 
+export interface PreviewCaretHint {
+  /** Text fragment surrounding the exact tapped character in preview DOM */
+  fragment: string;
+  /** Caret offset within `fragment` */
+  offsetInFragment: number;
+}
+
 export function resolvePreviewAnchor(
   title: string,
   body: string,
   isCode: boolean,
   snippet: string,
-  ratio: number
+  ratio: number,
+  caretHint?: PreviewCaretHint | null
 ): PreviewAnchorResolution {
   const normTitle = stripMarkdownLineDecorators(title);
   if (!isCode && title && snippet && normTitle && (normTitle === snippet || snippet.includes(normTitle))) {
@@ -259,6 +267,11 @@ export function resolvePreviewAnchor(
     }
   }
 
+  if (matchedLineIdx < 0 && caretHint?.fragment && caretHint.fragment.trim().length >= 2) {
+    const frag = caretHint.fragment.trim();
+    matchedLineIdx = lines.findIndex((line) => line.includes(frag));
+  }
+
   if (matchedLineIdx < 0) {
     matchedLineIdx = Math.min(
       lines.length - 1,
@@ -266,12 +279,37 @@ export function resolvePreviewAnchor(
     );
   }
 
-  let charPos = 0;
+  let lineStartPos = 0;
   for (let i = 0; i < matchedLineIdx; i++) {
-    charPos += lines[i].length + 1;
+    lineStartPos += lines[i].length + 1;
   }
-  charPos += (lines[matchedLineIdx] || '').length;
+  const targetLine = lines[matchedLineIdx] || '';
+  let offsetInLine = targetLine.length;
 
+  if (caretHint?.fragment) {
+    const frag = caretHint.fragment;
+    const exactIdx = targetLine.indexOf(frag);
+    if (exactIdx >= 0) {
+      offsetInLine = Math.min(
+        targetLine.length,
+        Math.max(0, exactIdx + caretHint.offsetInFragment)
+      );
+    } else {
+      const trimmedFrag = frag.trim();
+      if (trimmedFrag.length >= 2) {
+        const trimIdx = targetLine.indexOf(trimmedFrag);
+        if (trimIdx >= 0) {
+          const leadingTrim = frag.length - frag.trimStart().length;
+          offsetInLine = Math.min(
+            targetLine.length,
+            Math.max(0, trimIdx + Math.max(0, caretHint.offsetInFragment - leadingTrim))
+          );
+        }
+      }
+    }
+  }
+
+  const charPos = lineStartPos + offsetInLine;
   const lineRatio = lines.length > 1 ? matchedLineIdx / (lines.length - 1) : 0;
   return { target: 'body', charPos, lineRatio };
 }

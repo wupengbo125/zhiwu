@@ -860,16 +860,21 @@ export default function App() {
     }
   };
 
-  const handleChangeMode = async (nextMode: EditorMode) => {
+  const handleChangeMode = (nextMode: EditorMode) => {
     const leavingWrite = (mode === 'write' || mode === 'split') && nextMode === 'read';
-    if (leavingWrite) {
+    if (!leavingWrite) {
+      // 同步切换进入编辑态，保证 iOS Safari 可在同一用户手势栈内立刻 focus 并弹出键盘
+      setMode(nextMode);
+      return;
+    }
+    return (async () => {
       const committed = await flushEditorDraftRef.current?.();
       await finalizeAutoTitleIfNeeded(activePath, committed ?? undefined);
-    }
-    setMode(nextMode);
-    if (leavingWrite && config && navigator.onLine) {
-      void runSync(config, true);
-    }
+      setMode(nextMode);
+      if (config && navigator.onLine) {
+        void runSync(config, true);
+      }
+    })();
   };
 
   const createNoteAtPath = async (rawPath: string, initialContent = '') => {

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   AlertTriangle,
   Bold,
@@ -42,6 +43,7 @@ import {
   joinTitleAndBody,
   renderMarkdown,
   resolvePreviewAnchor,
+  type PreviewCaretHint,
   splitTitleAndBody,
   toggleMarkdownTask,
   wrapSelectionEdit,
@@ -93,6 +95,46 @@ function fileToBase64(file: File): Promise<string> {
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(file);
   });
+}
+
+function getCaretHintFromPoint(clientX: number, clientY: number): PreviewCaretHint | null {
+  if (typeof document === 'undefined') return null;
+  let node: Node | null = null;
+  let offset = 0;
+
+  const doc = document as Document & {
+    caretRangeFromPoint?: (x: number, y: number) => Range | null;
+    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+  };
+
+  if (typeof doc.caretRangeFromPoint === 'function') {
+    const range = doc.caretRangeFromPoint(clientX, clientY);
+    if (range) {
+      node = range.startContainer;
+      offset = range.startOffset;
+    }
+  } else if (typeof doc.caretPositionFromPoint === 'function') {
+    const pos = doc.caretPositionFromPoint(clientX, clientY);
+    if (pos) {
+      node = pos.offsetNode;
+      offset = pos.offset;
+    }
+  }
+
+  if (!node || node.nodeType !== Node.TEXT_NODE) return null;
+  const text = node.textContent || '';
+  if (!text.trim()) return null;
+
+  const clampedOffset = Math.max(0, Math.min(text.length, offset));
+  const start = Math.max(0, clampedOffset - 6);
+  const end = Math.min(text.length, clampedOffset + 6);
+  const fragment = text.slice(start, end);
+  if (!fragment.trim()) return null;
+
+  return {
+    fragment,
+    offsetInFragment: clampedOffset - start,
+  };
 }
 
 function scrollTextareaCaretIntoView(el: HTMLTextAreaElement, forceCenter = false) {
@@ -154,7 +196,14 @@ export const Editor: React.FC<EditorProps> = ({
   const dirtyRef = useRef(false);
   const activeNotePathRef = useRef<string | null>(null);
   const splitDebounceRef = useRef<number | null>(null);
-  const pendingDoubleClickAnchorRef = useRef<{ snippet: string; ratio: number } | null>(null);
+  const pendingDoubleClickAnchorRef = useRef<{
+    snippet: string;
+    ratio: number;
+    caretHint?: PreviewCaretHint | null;
+  } | null>(null);
+  const previewTouchStartRef = useRef<{ x: number; y: number; t: number; moved: boolean } | null>(null);
+  const lastPreviewTapRef = useRef<{ x: number; y: number; t: number } | null>(null);
+  const lastTouchDoubleTapAtRef = useRef(0);
 
   const [isRenaming, setIsRenaming] = useState(false);
   const [draftPath, setDraftPath] = useState('');
@@ -163,7 +212,7 @@ export const Editor: React.FC<EditorProps> = ({
   const [draftWordCount, setDraftWordCount] = useState(0);
   const [draftRevision, setDraftRevision] = useState(0);
   const [isDraftDirty, setIsDraftDirty] = useState(false);
-  const [showTitleInput, setShowTitleInput] = useState(false);
+
   const [splitPreviewContent, setSplitPreviewContent] = useState<string | null>(null);
   const lastLoadedContentRef = useRef<string | null>(null);
   const prevViewportHeightRef = useRef<number | null>(null);
@@ -239,6 +288,11 @@ export const Editor: React.FC<EditorProps> = ({
   const isCode = note ? isCodeFile(note.path) : false;
   const isEditing = mode === 'write' || mode === 'split';
   const isMobileWrite = isMobile && mode === 'write';
+  const showTitleInput = useMemo(() => {
+    if (!note || isCode) return false;
+    if (note.content === '') return true;
+    return splitTitleAndBody(note.content).title.length > 0;
+  }, [note, isCode]);
 
   // 移动端阅读态：正文存在 <h1> 时，首屏隐藏顶栏重复标题，滚动越过 <h1> 后平滑淡入
   useEffect(() => {
@@ -346,7 +400,6 @@ export const Editor: React.FC<EditorProps> = ({
       lastLoadedContentRef.current = content;
       dirtyRef.current = false;
       setIsDraftDirty(false);
-      setShowTitleInput(!codeMode && (content === '' || title.length > 0));
       setDraftWordCount(content.replace(/\s+/g, '').length);
       setDraftRevision((r) => r + 1);
       if (titleInputRef.current) {
@@ -378,8 +431,6 @@ export const Editor: React.FC<EditorProps> = ({
       ? { title: '', body: note.content }
       : splitTitleAndBody(note.content);
 
-    const shouldShowTitle = !isCode && (note.content === '' || title.length > 0);
-    setShowTitleInput(shouldShowTitle);
 
     activeNotePathRef.current = note.path;
     draftTitleRef.current = title;
@@ -409,8 +460,8 @@ export const Editor: React.FC<EditorProps> = ({
       const snippet = anchor.snippet;
       const ratio = anchor.ratio;
 
-      const resolved = resolvePreviewAnchor(title, body, isCode, snippet, ratio);
-      if (resolved.target === 'title' && shouldShowTitle) {
+      const resolved = resolvePreviewAnchor(title, body, isCode, snippet, ratio, anchor.caretHint);
+      if (resolved.target === 'title' && showTitleInput) {
         const focusTitle = () => {
           const tEl = titleInputRef.current;
           if (!tEl) return;
@@ -521,6 +572,72 @@ export const Editor: React.FC<EditorProps> = ({
       onChangeMode('read');
     }
   }, [discardDraft, onCancelEdit, onChangeMode]);
+
+  // 在用户双击/双连击的同步手势栈内直接切换编辑态并聚焦，确保 iOS Safari 立刻弹键盘且光标落点精准
+  const enterEditAtPoint = useCallback(
+    (target: HTMLElement | null, clientX: number, clientY: number) => {
+      if (mode !== 'read' || !note) return;
+      const block = target?.closest(
+        'p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, td, th'
+      ) as HTMLElement | null;
+      const snippet = (block?.textContent || target?.textContent || '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const container = previewRef.current;
+      let ratio = 0;
+      if (container) {
+        const rect = container.getBoundingClientRect();
+        const offsetInContainer = clientY - rect.top + container.scrollTop;
+        ratio = Math.max(0, Math.min(1, offsetInContainer / Math.max(1, container.scrollHeight)));
+      }
+      const caretHint = getCaretHintFromPoint(clientX, clientY);
+      const { title, body } = isCode
+        ? { title: '', body: note.content }
+        : splitTitleAndBody(note.content);
+      const resolved = resolvePreviewAnchor(title, body, isCode, snippet, ratio, caretHint);
+
+      pendingDoubleClickAnchorRef.current = { snippet, ratio, caretHint };
+      flushSync(() => {
+        onChangeMode('write');
+      });
+
+      // 仍在同一用户手势同步栈内：兜底确认 focus + 光标落点，并在键盘动画后稳住滚动条
+      if (resolved.target === 'title' && showTitleInput && titleInputRef.current) {
+        const tEl = titleInputRef.current;
+        if (tEl.value !== title) tEl.value = title;
+        tEl.focus();
+        tEl.setSelectionRange(tEl.value.length, tEl.value.length);
+      } else if (textareaRef.current) {
+        const el = textareaRef.current;
+        const charPos = resolved.target === 'body' ? resolved.charPos : 0;
+        const lineRatio = resolved.target === 'body' ? resolved.lineRatio : ratio;
+        if (el.value !== body) el.value = body;
+        if (isMobile) {
+          window.scrollTo(0, 0);
+        }
+        el.focus({ preventScroll: true });
+        el.setSelectionRange(charPos, charPos);
+        const applyScroll = () => {
+          const cur = textareaRef.current;
+          if (!cur) return;
+          const targetScroll = Math.max(
+            0,
+            Math.round(lineRatio * cur.scrollHeight - cur.clientHeight * 0.35)
+          );
+          cur.scrollTop = targetScroll;
+        };
+        applyScroll();
+        requestAnimationFrame(applyScroll);
+        window.setTimeout(() => {
+          const cur = textareaRef.current;
+          if (cur && document.activeElement === cur) {
+            scrollTextareaCaretIntoView(cur, true);
+          }
+        }, 160);
+      }
+    },
+    [mode, note, isCode, showTitleInput, isMobile, onChangeMode]
+  );
 
   const markDraftDirty = useCallback(() => {
     dirtyRef.current = true;
@@ -1642,24 +1759,70 @@ export const Editor: React.FC<EditorProps> = ({
                 ? 'pt-[calc(env(safe-area-inset-top,0px)+120px)]'
                 : 'pt-[calc(env(safe-area-inset-top,0px)+68px)]'
             } md:pt-10 pb-[calc(44px+env(safe-area-inset-bottom,0px))] md:pb-16`}
+            onTouchStart={(e) => {
+              if (mode !== 'read' || e.touches.length !== 1) {
+                previewTouchStartRef.current = null;
+                return;
+              }
+              const target = e.target as HTMLElement | null;
+              if (target?.closest('a, button, input, [data-copy-code="1"]')) {
+                previewTouchStartRef.current = null;
+                return;
+              }
+              const t = e.touches[0];
+              previewTouchStartRef.current = {
+                x: t.clientX,
+                y: t.clientY,
+                t: performance.now(),
+                moved: false,
+              };
+            }}
+            onTouchMove={(e) => {
+              const st = previewTouchStartRef.current;
+              if (!st || e.touches.length !== 1) return;
+              const t = e.touches[0];
+              if (Math.abs(t.clientX - st.x) > 12 || Math.abs(t.clientY - st.y) > 12) {
+                st.moved = true;
+              }
+            }}
+            onTouchEnd={(e) => {
+              const st = previewTouchStartRef.current;
+              previewTouchStartRef.current = null;
+              if (mode !== 'read' || !st || st.moved) {
+                lastPreviewTapRef.current = null;
+                return;
+              }
+              const now = performance.now();
+              // 长按（>260ms）属于选字复制，不算轻点
+              if (now - st.t > 260) {
+                lastPreviewTapRef.current = null;
+                return;
+              }
+              const sel = window.getSelection?.();
+              if (sel && !sel.isCollapsed && sel.toString().length > 0) {
+                lastPreviewTapRef.current = null;
+                return;
+              }
+              const touch = e.changedTouches[0];
+              if (!touch) return;
+              const prev = lastPreviewTapRef.current;
+              if (
+                prev &&
+                now - prev.t <= 320 &&
+                Math.hypot(touch.clientX - prev.x, touch.clientY - prev.y) <= 28
+              ) {
+                lastPreviewTapRef.current = null;
+                lastTouchDoubleTapAtRef.current = now;
+                e.preventDefault();
+                enterEditAtPoint(e.target as HTMLElement | null, touch.clientX, touch.clientY);
+              } else {
+                lastPreviewTapRef.current = { x: touch.clientX, y: touch.clientY, t: now };
+              }
+            }}
             onDoubleClick={(e) => {
               if (mode !== 'read') return;
-              const target = e.target as HTMLElement | null;
-              const block = target?.closest(
-                'p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, td, th'
-              ) as HTMLElement | null;
-              const snippet = (block?.textContent || target?.textContent || '')
-                .replace(/\s+/g, ' ')
-                .trim();
-              const container = previewRef.current;
-              let ratio = 0;
-              if (container) {
-                const rect = container.getBoundingClientRect();
-                const offsetInContainer = e.clientY - rect.top + container.scrollTop;
-                ratio = Math.max(0, Math.min(1, offsetInContainer / Math.max(1, container.scrollHeight)));
-              }
-              pendingDoubleClickAnchorRef.current = { snippet, ratio };
-              onChangeMode('write');
+              if (performance.now() - lastTouchDoubleTapAtRef.current < 500) return;
+              enterEditAtPoint(e.target as HTMLElement | null, e.clientX, e.clientY);
             }}
           >
             <div className={`${widthClass} mx-auto`}>

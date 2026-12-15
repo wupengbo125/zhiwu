@@ -87,5 +87,18 @@ describe('Markdown Document Module', () => {
     if (bodyMatch.target === 'body') {
       expect(bodyMatch.charPos).toBe('alpha\n- [ ] target line'.length);
     }
+
+    const exactCharMatch = resolvePreviewAnchor(
+      'T',
+      'alpha\n- [ ] hello world again\nomega',
+      false,
+      'hello world again',
+      0,
+      { fragment: 'lo world ag', offsetInFragment: 3 }
+    );
+    expect(exactCharMatch.target).toBe('body');
+    if (exactCharMatch.target === 'body') {
+      expect(exactCharMatch.charPos).toBe('alpha\n- [ ] hello '.length);
+    }
   });
 });
