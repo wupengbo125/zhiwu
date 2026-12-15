@@ -4,10 +4,13 @@ import {
   applySmartEnterEdit,
   extractHeadings,
   joinTitleAndBody,
+  parseNoteFrontmatter,
   preprocessHighlights,
+  renderMarkdown,
   resolvePreviewAnchor,
   splitTitleAndBody,
   toggleMarkdownTask,
+  upsertNoteTimestamps,
   wrapSelectionEdit,
 } from './markdown';
 
@@ -100,5 +103,26 @@ describe('Markdown Document Module', () => {
     if (exactCharMatch.target === 'body') {
       expect(exactCharMatch.charPos).toBe('alpha\n- [ ] hello '.length);
     }
+  });
+
+  it('stores and preserves created/updated timestamps in YAML frontmatter and renders them under H1', () => {
+    const t1 = new Date(2026, 11, 15, 12, 22);
+    const t2 = new Date(2026, 11, 15, 13, 45);
+
+    const firstSaved = upsertNoteTimestamps('# My Note\n\nHello world', t1);
+    expect(firstSaved).toContain('created: 2026-12-15 12:22');
+    expect(firstSaved).toContain('updated: 2026-12-15 12:22');
+    expect(splitTitleAndBody(firstSaved)).toEqual({ title: 'My Note', body: 'Hello world' });
+
+    const withCustomField = firstSaved.replace('updated: 2026-12-15 12:22', 'tags: [journal]\nupdated: 2026-12-15 12:22');
+    const secondSaved = upsertNoteTimestamps(withCustomField, t2);
+    expect(secondSaved).toContain('created: 2026-12-15 12:22');
+    expect(secondSaved).toContain('updated: 2026-12-15 13:45');
+    expect(secondSaved).toContain('tags: [journal]');
+
+    const parsed = parseNoteFrontmatter(secondSaved);
+    expect(parsed.created).toBe('2026-12-15 12:22');
+    expect(parsed.updated).toBe('2026-12-15 13:45');
+    expect(parsed.body).toBe('# My Note\n\nHello world');
   });
 });

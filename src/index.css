@@ -446,6 +446,27 @@ button,
   scroll-margin-top: 76px;
 }
 
+.prose-zhiwu .zhiwu-note-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.42em;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--paper-muted);
+  opacity: 0.78;
+  font-variant-numeric: tabular-nums;
+  margin: -0.25rem 0 1.25rem;
+}
+
+.prose-zhiwu .zhiwu-note-meta-top {
+  margin: 0 0 1.15rem;
+}
+
+.prose-zhiwu .zhiwu-note-meta-sep {
+  opacity: 0.55;
+}
+
 .prose-zhiwu h2 {
   text-wrap: balance;
   font-size: 1.35em;

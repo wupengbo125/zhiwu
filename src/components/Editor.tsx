@@ -35,17 +35,20 @@ import type { GitHubConfig, NoteRecord } from '../types';
 import type { TypographyPrefs } from '../lib/themes';
 import {
   applyLinePrefixEdit,
+  attachFrontmatter,
   applySmartEnterEdit,
   estimateReadingMinutes,
   getCodeLanguageLabel,
   getNoteDisplayTitle,
   isCodeFile,
   joinTitleAndBody,
+  parseNoteFrontmatter,
   renderMarkdown,
   resolvePreviewAnchor,
   type PreviewCaretHint,
   splitTitleAndBody,
   toggleMarkdownTask,
+  upsertNoteTimestamps,
   wrapSelectionEdit,
 } from '../lib/markdown';
 import { fetchRepoImageDataUrl, uploadBinaryToGitHub } from '../lib/github';
@@ -191,6 +194,7 @@ export const Editor: React.FC<EditorProps> = ({
 
   // Uncontrolled draft buffer refs — React NEVER overwrites textarea.value mid-typing,
   // eliminating cursor jump on delete and iOS voice dictation duplication.
+  const draftFrontmatterRef = useRef<string | null>(null);
   const draftTitleRef = useRef('');
   const draftBodyRef = useRef('');
   const dirtyRef = useRef(false);
@@ -395,13 +399,16 @@ export const Editor: React.FC<EditorProps> = ({
 
   const syncDomFromContent = useCallback(
     (content: string, codeMode: boolean) => {
+      const fm = codeMode ? null : parseNoteFrontmatter(content).frontmatter;
       const { title, body } = codeMode ? { title: '', body: content } : splitTitleAndBody(content);
+      draftFrontmatterRef.current = fm;
       draftTitleRef.current = title;
       draftBodyRef.current = body;
       lastLoadedContentRef.current = content;
       dirtyRef.current = false;
       setIsDraftDirty(false);
-      setDraftWordCount(content.replace(/\s+/g, '').length);
+      const countSource = codeMode ? content : parseNoteFrontmatter(content).body;
+      setDraftWordCount(countSource.replace(/\s+/g, '').length);
       setDraftRevision((r) => r + 1);
       if (titleInputRef.current) {
         titleInputRef.current.value = title;
@@ -440,12 +447,14 @@ export const Editor: React.FC<EditorProps> = ({
 
 
     activeNotePathRef.current = note.path;
+    draftFrontmatterRef.current = isCode ? null : parseNoteFrontmatter(note.content).frontmatter;
     draftTitleRef.current = title;
     draftBodyRef.current = body;
     lastLoadedContentRef.current = note.content;
     dirtyRef.current = false;
     setIsDraftDirty(false);
-    setDraftWordCount(note.content.replace(/\s+/g, '').length);
+    const countSource = isCode ? note.content : parseNoteFrontmatter(note.content).body;
+    setDraftWordCount(countSource.replace(/\s+/g, '').length);
     setDraftRevision((r) => r + 1);
 
     if (titleInputRef.current && titleInputRef.current.value !== title) {
@@ -534,20 +543,27 @@ export const Editor: React.FC<EditorProps> = ({
     const body = textareaRef.current ? textareaRef.current.value : draftBodyRef.current;
     draftTitleRef.current = title;
     draftBodyRef.current = body;
-    return isCode ? body : joinTitleAndBody(title, body);
+    if (isCode) return body;
+    const joined = joinTitleAndBody(title, body);
+    return attachFrontmatter(draftFrontmatterRef.current, joined);
   }, [isCode]);
 
   // Commit draft to App.tsx (IndexedDB + state) ONLY on Done / note switch / Cmd+S / background
   const flushDraft = useCallback(async (): Promise<string | null> => {
     const path = activeNotePathRef.current || note?.path;
     if (!path || !dirtyRef.current) return null;
-    const fullContent = getCurrentDraftFullContent();
+    const rawFullContent = getCurrentDraftFullContent();
+    const fullContent =
+      !isCode && rawFullContent.trim() ? upsertNoteTimestamps(rawFullContent) : rawFullContent;
+    if (!isCode) {
+      draftFrontmatterRef.current = parseNoteFrontmatter(fullContent).frontmatter;
+    }
     dirtyRef.current = false;
     setIsDraftDirty(false);
     lastLoadedContentRef.current = fullContent;
     await onChangeContent(path, fullContent);
     return fullContent;
-  }, [getCurrentDraftFullContent, note?.path, onChangeContent]);
+  }, [getCurrentDraftFullContent, isCode, note?.path, onChangeContent]);
 
   useEffect(() => {
     if (!flushDraftRef) return;
@@ -679,7 +695,8 @@ export const Editor: React.FC<EditorProps> = ({
     dirtyRef.current = true;
     setIsDraftDirty(true);
     const full = getCurrentDraftFullContent();
-    setDraftWordCount(full.replace(/\s+/g, '').length);
+    const countSource = isCode ? full : parseNoteFrontmatter(full).body;
+    setDraftWordCount(countSource.replace(/\s+/g, '').length);
     setDraftRevision((r) => r + 1);
     if (mode === 'split') {
       if (splitDebounceRef.current) window.clearTimeout(splitDebounceRef.current);
@@ -826,8 +843,9 @@ export const Editor: React.FC<EditorProps> = ({
   const wordCount = useMemo(() => {
     if (isEditing) return draftWordCount;
     if (!note) return 0;
-    return note.content.replace(/\s+/g, '').length;
-  }, [isEditing, draftWordCount, note]);
+    const countSource = isCode ? note.content : parseNoteFrontmatter(note.content).body;
+    return countSource.replace(/\s+/g, '').length;
+  }, [isEditing, draftWordCount, note, isCode]);
 
   const readingMinutes = useMemo(
     () => (note ? estimateReadingMinutes(note.content) : 1),
@@ -936,7 +954,8 @@ export const Editor: React.FC<EditorProps> = ({
       const idx = Number(target.getAttribute('data-task-index'));
       if (!Number.isNaN(idx)) {
         const baseContent = mode === 'split' ? getCurrentDraftFullContent() : note.content;
-        const updated = toggleMarkdownTask(baseContent, idx);
+        const toggled = toggleMarkdownTask(baseContent, idx);
+        const updated = !isCode && toggled.trim() ? upsertNoteTimestamps(toggled) : toggled;
         if (mode === 'split') {
           syncDomFromContent(updated, isCode);
         }

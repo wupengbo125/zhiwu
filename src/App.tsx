@@ -26,6 +26,8 @@ import {
 import {
   extractFirstLineTitle,
   extractHeadings,
+  isCodeFile,
+  upsertNoteTimestamps,
   isAutoDraftPath,
   sanitizeFileName,
 } from './lib/markdown';
@@ -1054,10 +1056,12 @@ export default function App() {
   const handleChangeContent = async (path: string, content: string) => {
     const existing = notes.find((n) => n.path === path && n.status !== 'deleted');
     if (!existing) return;
+    const finalContent =
+      !isCodeFile(path) && content.trim() ? upsertNoteTimestamps(content) : content;
     const updated = await defaultWorkspaceStore.updateNoteContent(
       getActiveDbNamespace(),
       path,
-      content,
+      finalContent,
       existing
     );
     if (!updated) return;

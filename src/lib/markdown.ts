@@ -17,6 +17,143 @@ export type PreviewAnchorResolution =
   | { target: 'title' }
   | { target: 'body'; charPos: number; lineRatio: number };
 
+export interface NoteFrontmatterResult {
+  frontmatter: string | null;
+  body: string;
+  created: string | null;
+  updated: string | null;
+}
+
+const FRONTMATTER_RE = /^(\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$))(?:\r?\n)?([\s\S]*)$/;
+
+function escapeHtmlText(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export function formatNoteTimestamp(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  return `${y}-${m}-${d} ${hh}:${mm}`;
+}
+
+function unquoteYamlValue(raw: string): string {
+  const trimmed = raw.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+/**
+ * Parse standard YAML frontmatter at the very top of a Markdown file,
+ * extracting `created` and `updated` timestamps without altering other fields.
+ */
+export function parseNoteFrontmatter(content: string): NoteFrontmatterResult {
+  if (!content) {
+    return { frontmatter: null, body: '', created: null, updated: null };
+  }
+  const match = content.match(FRONTMATTER_RE);
+  if (!match) {
+    return { frontmatter: null, body: content, created: null, updated: null };
+  }
+
+  const rawBlock = match[1].replace(/\r?\n$/, '');
+  const innerYaml = match[2];
+  const body = match[3];
+
+  let created: string | null = null;
+  let updated: string | null = null;
+  let fallbackDate: string | null = null;
+
+  for (const line of innerYaml.split(/\r?\n/)) {
+    const kv = line.match(/^([a-zA-Z0-9_-]+)\s*:\s*(.+?)\s*$/);
+    if (!kv) continue;
+    const key = kv[1].toLowerCase();
+    const val = unquoteYamlValue(kv[2]);
+    if (!val) continue;
+    if (key === 'created' || key === 'created_at' || key === 'createdat') {
+      if (!created) created = val;
+    } else if (
+      key === 'updated' ||
+      key === 'updated_at' ||
+      key === 'updatedat' ||
+      key === 'lastmod' ||
+      key === 'modified'
+    ) {
+      if (!updated) updated = val;
+    } else if (key === 'date') {
+      if (!fallbackDate) fallbackDate = val;
+    }
+  }
+
+  return {
+    frontmatter: rawBlock,
+    body,
+    created: created ?? fallbackDate,
+    updated,
+  };
+}
+
+/**
+ * Store or refresh `created` & `updated` directly inside the Markdown file's YAML frontmatter.
+ * Preserves existing `created` and all other custom YAML fields untouched.
+ */
+export function upsertNoteTimestamps(content: string, now: Date = new Date()): string {
+  if (!content || !content.trim()) return content;
+  const stamp = formatNoteTimestamp(now);
+  const match = content.match(FRONTMATTER_RE);
+
+  if (!match) {
+    return `---\ncreated: ${stamp}\nupdated: ${stamp}\n---\n\n${content}`;
+  }
+
+  const innerLines = match[2].split(/\r?\n/);
+  const body = match[3];
+  let hasCreated = false;
+  let hasUpdated = false;
+
+  const nextLines = innerLines.map((line) => {
+    const kv = line.match(/^([a-zA-Z0-9_-]+)\s*:/);
+    if (!kv) return line;
+    const key = kv[1].toLowerCase();
+    if (key === 'created' || key === 'created_at' || key === 'createdat') {
+      hasCreated = true;
+      return line;
+    }
+    if (key === 'updated' || key === 'updated_at' || key === 'updatedat') {
+      hasUpdated = true;
+      return `${kv[1]}: ${stamp}`;
+    }
+    return line;
+  });
+
+  if (!hasCreated) {
+    nextLines.push(`created: ${stamp}`);
+  }
+  if (!hasUpdated) {
+    nextLines.push(`updated: ${stamp}`);
+  }
+
+  const rebuiltFrontmatter = `---\n${nextLines.join('\n')}\n---`;
+  return body ? `${rebuiltFrontmatter}\n\n${body}` : `${rebuiltFrontmatter}\n`;
+}
+
+export function attachFrontmatter(frontmatter: string | null, body: string): string {
+  if (!frontmatter) return body;
+  if (!body) return `${frontmatter}\n`;
+  return `${frontmatter}\n\n${body}`;
+}
+
 function sanitizeHtml(html: string): string {
   return DOMPurify.sanitize(html, {
     ADD_TAGS: ['input', 'mark'],
@@ -124,8 +261,9 @@ export function getCodeLanguageLabel(path: string): string {
 export function extractHeadings(md: string): HeadingItem[] {
   const items: HeadingItem[] = [];
   let idx = 0;
+  const { body } = parseNoteFrontmatter(md || '');
 
-  mapLinesOutsideFences(md, (line) => {
+  mapLinesOutsideFences(body, (line) => {
     const match = line.match(/^(#{1,3})\s+(.+?)\s*#*$/);
     if (match) {
       const level = match[1].length;
@@ -148,7 +286,8 @@ export function extractHeadings(md: string): HeadingItem[] {
  * - one-click copy button on every fenced code block
  */
 export function renderMarkdown(md: string): string {
-  const preprocessed = preprocessHighlights(md || '');
+  const { body, created, updated } = parseNoteFrontmatter(md || '');
+  const preprocessed = preprocessHighlights(body);
   const raw = marked.parse(preprocessed, { async: false }) as string;
   let safe = sanitizeHtml(raw);
 
@@ -185,6 +324,26 @@ export function renderMarkdown(md: string): string {
     '<div class="zhiwu-table-wrap"><table>$1</table></div>'
   );
 
+  if (created || updated) {
+    const metaParts: string[] = [];
+    if (created) {
+      metaParts.push(`<span>创建于 ${escapeHtmlText(created)}</span>`);
+    }
+    if (updated) {
+      metaParts.push(`<span>更新于 ${escapeHtmlText(updated)}</span>`);
+    }
+    const metaInner = metaParts.join('<span class="zhiwu-note-meta-sep" aria-hidden="true">·</span>');
+    const h1Match = safe.match(/<h1[^>]*>[\s\S]*?<\/h1>/i);
+    if (h1Match && h1Match.index !== undefined) {
+      const insertAt = h1Match.index + h1Match[0].length;
+      const metaHtml = `<div class="zhiwu-note-meta">${metaInner}</div>`;
+      safe = safe.slice(0, insertAt) + metaHtml + safe.slice(insertAt);
+    } else {
+      const metaHtml = `<div class="zhiwu-note-meta zhiwu-note-meta-top">${metaInner}</div>`;
+      safe = metaHtml + safe;
+    }
+  }
+
   return safe;
 }
 
@@ -216,11 +375,12 @@ export function stripMarkdownLineDecorators(line: string): string {
 
 export function splitTitleAndBody(content: string): { title: string; body: string } {
   if (!content) return { title: '', body: '' };
-  const match = content.match(/^#\s+([^\n]*)(?:\r?\n)?(?:\r?\n)?([\s\S]*)$/);
+  const { body: stripped } = parseNoteFrontmatter(content);
+  const match = stripped.match(/^#\s+([^\n]*)(?:\r?\n)?(?:\r?\n)?([\s\S]*)$/);
   if (match) {
     return { title: match[1], body: match[2] };
   }
-  return { title: '', body: content };
+  return { title: '', body: stripped };
 }
 
 export function joinTitleAndBody(title: string, body: string): string {
@@ -412,7 +572,8 @@ export function isAutoDraftPath(path: string): boolean {
 }
 
 export function extractFirstLineTitle(content: string): string | null {
-  const lines = (content || '').split('\n');
+  const { body: stripped } = parseNoteFrontmatter(content || '');
+  const lines = stripped.split('\n');
   for (const raw of lines) {
     const cleaned = stripMarkdownLineDecorators(raw);
     if (cleaned) {
@@ -443,7 +604,8 @@ export function getNoteDisplayTitle(path: string, content?: string): string {
 }
 
 export function getNotePreview(content: string): string {
-  const lines = (content || '')
+  const { body: stripped } = parseNoteFrontmatter(content || '');
+  const lines = stripped
     .split('\n')
     .map((l) => l.trim())
     .filter((l) => l && !l.startsWith('---') && !l.startsWith('```'));
@@ -454,7 +616,8 @@ export function getNotePreview(content: string): string {
 }
 
 export function estimateReadingMinutes(content: string): number {
-  const chars = content.replace(/\s+/g, '').length;
+  const { body: stripped } = parseNoteFrontmatter(content || '');
+  const chars = stripped.replace(/\s+/g, '').length;
   return Math.max(1, Math.ceil(chars / 400));
 }
 
