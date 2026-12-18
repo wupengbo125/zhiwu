@@ -649,7 +649,7 @@ export function applySmartEnterEdit(
 
 export function isAutoDraftPath(path: string): boolean {
   const base = (path.split('/').pop() || path).replace(/\.(md|markdown|txt)$/i, '');
-  return /^未命名-\d+$/.test(base) || /^_draft-\d+$/.test(base);
+  return /^未命名(?:-\d+)?$/.test(base) || /^_draft-\d+$/.test(base);
 }
 
 export function extractFirstLineTitle(content: string): string | null {
@@ -672,14 +672,10 @@ export function sanitizeFileName(title: string): string {
     .slice(0, 40);
 }
 
-export function getNoteDisplayTitle(path: string, content?: string): string {
+export function getNoteDisplayTitle(path: string, _content?: string): string {
   const base = path.split('/').pop() || path;
   if (isCodeFile(path)) {
     return base;
-  }
-  if (content !== undefined && isAutoDraftPath(path)) {
-    const first = extractFirstLineTitle(content);
-    return first || '未命名笔记';
   }
   return base.replace(/\.(md|markdown|txt)$/i, '');
 }

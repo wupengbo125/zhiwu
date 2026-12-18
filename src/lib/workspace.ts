@@ -30,6 +30,26 @@ export function normalizeNotePath(rawPath: string, repoMode: RepoMode = 'notes')
   return /\.(md|markdown|txt)$/i.test(withFolder) ? withFolder : `${withFolder}.md`;
 }
 
+/**
+ * Resolve a note rename input while preserving the existing folder when the user
+ * only types a filename (no slash). Prevents accidental moves to DEFAULT_FOLDER ("one").
+ */
+export function resolveNoteRenamePath(
+  oldPath: string,
+  rawInput: string,
+  repoMode: RepoMode = 'notes'
+): string | null {
+  const cleaned = rawInput.trim().replace(/^\/+|\/+$/g, '');
+  if (!cleaned) return null;
+  const existingFolder = getFolderOfPath(oldPath);
+  const withFolder = cleaned.includes('/')
+    ? cleaned
+    : existingFolder
+      ? `${existingFolder}/${cleaned}`
+      : cleaned;
+  return normalizeNotePath(withFolder, repoMode);
+}
+
 export { resolveCollisionSafePath } from './markdown';
 
 export function collectAvailableFolders(notes: NoteRecord[], customFolders: string[]): string[] {

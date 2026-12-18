@@ -40,19 +40,18 @@ import {
   estimateReadingMinutes,
   getCodeLanguageLabel,
   getNoteDisplayTitle,
+  isAutoDraftPath,
   isCodeFile,
-  joinTitleAndBody,
   parseNoteFrontmatter,
   renderMarkdown,
   resolvePreviewAnchor,
   type PreviewCaretHint,
-  splitTitleAndBody,
   toggleMarkdownTask,
   upsertNoteTimestamps,
   wrapSelectionEdit,
 } from '../lib/markdown';
 import { fetchRepoImageDataUrl, uploadBinaryToGitHub } from '../lib/github';
-import { normalizeNotePath } from '../lib/workspace';
+import { resolveNoteRenamePath } from '../lib/workspace';
 import { findTextMatches, highlightHtmlMatches, splitLineForHighlight } from '../lib/search';
 import { ActionSheet } from './ActionSheet';
 
@@ -188,7 +187,6 @@ export const Editor: React.FC<EditorProps> = ({
   onToast,
   externalFindQuery,
 }) => {
-  const titleInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -196,7 +194,6 @@ export const Editor: React.FC<EditorProps> = ({
   // Uncontrolled draft buffer refs — React NEVER overwrites textarea.value mid-typing,
   // eliminating cursor jump on delete and iOS voice dictation duplication.
   const draftFrontmatterRef = useRef<string | null>(null);
-  const draftTitleRef = useRef('');
   const draftBodyRef = useRef('');
   const dirtyRef = useRef(false);
   const activeNotePathRef = useRef<string | null>(null);
@@ -257,15 +254,11 @@ export const Editor: React.FC<EditorProps> = ({
     setFindOpen(false);
     setFindQuery('');
     setActiveFindIndex(0);
-    if (shouldFocusHit) {
-      const activeHit = writeFindMatchesRef.current[activeFindIndex];
-      const targetEl =
-        activeHit?.target === 'title' ? titleInputRef.current : textareaRef.current;
-      if (targetEl) {
-        requestAnimationFrame(() => targetEl.focus());
-      }
+    if (shouldFocusHit && textareaRef.current) {
+      const targetEl = textareaRef.current;
+      requestAnimationFrame(() => targetEl.focus());
     }
-  }, [mode, activeFindIndex]);
+  }, [mode]);
 
   useEffect(() => {
     if (!externalFindQuery) {
@@ -300,31 +293,6 @@ export const Editor: React.FC<EditorProps> = ({
   const isEditingRef = useRef(isEditing);
   isEditingRef.current = isEditing;
   const isMobileWrite = isMobile && mode === 'write' && !!note;
-  const latchedShowTitleInputRef = useRef<{
-    path: string | null;
-    isEditing: boolean;
-    isCode: boolean;
-    value: boolean;
-  }>({ path: null, isEditing: false, isCode: false, value: false });
-  const showTitleInput = (() => {
-    const curPath = note?.path ?? null;
-    const prev = latchedShowTitleInputRef.current;
-    if (isEditing && prev.isEditing && prev.path === curPath && prev.isCode === isCode) {
-      return prev.value;
-    }
-    const next =
-      !note || isCode
-        ? false
-        : parseNoteFrontmatter(note.content).body.trim() === '' ||
-          splitTitleAndBody(note.content).title.length > 0;
-    latchedShowTitleInputRef.current = {
-      path: curPath,
-      isEditing,
-      isCode,
-      value: next,
-    };
-    return next;
-  })();
 
   // 移动端阅读态：正文存在 <h1> 时，首屏隐藏顶栏重复标题，滚动越过 <h1> 后平滑淡入
   useEffect(() => {
@@ -434,20 +402,16 @@ export const Editor: React.FC<EditorProps> = ({
         window.clearTimeout(splitDebounceRef.current);
         splitDebounceRef.current = null;
       }
-      const fm = codeMode ? null : parseNoteFrontmatter(content).frontmatter;
-      const { title, body } = codeMode ? { title: '', body: content } : splitTitleAndBody(content);
+      const parsed = codeMode ? null : parseNoteFrontmatter(content);
+      const fm = parsed ? parsed.frontmatter : null;
+      const body = parsed ? parsed.body : content;
       draftFrontmatterRef.current = fm;
-      draftTitleRef.current = title;
       draftBodyRef.current = body;
       lastLoadedContentRef.current = content;
       dirtyRef.current = false;
       setIsDraftDirty(false);
-      const countSource = codeMode ? content : parseNoteFrontmatter(content).body;
-      setDraftWordCount(countSource.replace(/\s+/g, '').length);
+      setDraftWordCount(body.replace(/\s+/g, '').length);
       setDraftRevision((r) => r + 1);
-      if (titleInputRef.current) {
-        titleInputRef.current.value = title;
-      }
       if (textareaRef.current) {
         textareaRef.current.value = body;
       }
@@ -471,30 +435,20 @@ export const Editor: React.FC<EditorProps> = ({
       if (document.activeElement === textareaRef.current) {
         textareaRef.current?.blur();
       }
-      if (document.activeElement === titleInputRef.current) {
-        titleInputRef.current?.blur();
-      }
       return;
     }
-    const { title, body } = isCode
-      ? { title: '', body: note.content }
-      : splitTitleAndBody(note.content);
-
+    const parsed = isCode ? null : parseNoteFrontmatter(note.content);
+    const body = parsed ? parsed.body : note.content;
 
     activeNotePathRef.current = note.path;
-    draftFrontmatterRef.current = isCode ? null : parseNoteFrontmatter(note.content).frontmatter;
-    draftTitleRef.current = title;
+    draftFrontmatterRef.current = parsed ? parsed.frontmatter : null;
     draftBodyRef.current = body;
     lastLoadedContentRef.current = note.content;
     dirtyRef.current = false;
     setIsDraftDirty(false);
-    const countSource = isCode ? note.content : parseNoteFrontmatter(note.content).body;
-    setDraftWordCount(countSource.replace(/\s+/g, '').length);
+    setDraftWordCount(body.replace(/\s+/g, '').length);
     setDraftRevision((r) => r + 1);
 
-    if (titleInputRef.current && titleInputRef.current.value !== title) {
-      titleInputRef.current.value = title;
-    }
     if (textareaRef.current && textareaRef.current.value !== body) {
       textareaRef.current.value = body;
     }
@@ -505,11 +459,11 @@ export const Editor: React.FC<EditorProps> = ({
       return;
     }
 
-    // Auto-focus title input when a brand-new blank note is created
+    // Auto-focus Markdown editor when a brand-new blank note is created
     if (mode === 'write' && note.content === '') {
       pendingDoubleClickAnchorRef.current = null;
       requestAnimationFrame(() => {
-        titleInputRef.current?.focus();
+        textareaRef.current?.focus();
       });
     } else if (mode === 'write' && pendingDoubleClickAnchorRef.current) {
       const anchor = pendingDoubleClickAnchorRef.current;
@@ -517,47 +471,35 @@ export const Editor: React.FC<EditorProps> = ({
       const snippet = anchor.snippet;
       const ratio = anchor.ratio;
 
-      const resolved = resolvePreviewAnchor(title, body, isCode, snippet, ratio, anchor.caretHint);
-      if (resolved.target === 'title' && showTitleInput) {
-        const focusTitle = () => {
-          const tEl = titleInputRef.current;
-          if (!tEl) return;
-          tEl.value = title;
-          tEl.focus();
-          tEl.setSelectionRange(tEl.value.length, tEl.value.length);
-        };
-        focusTitle();
-        requestAnimationFrame(focusTitle);
-      } else {
-        const charPos = resolved.target === 'body' ? resolved.charPos : 0;
-        const lineRatio = resolved.target === 'body' ? resolved.lineRatio : ratio;
-        const applyCaretAndScroll = () => {
+      const resolved = resolvePreviewAnchor('', body, isCode, snippet, ratio, anchor.caretHint);
+      const charPos = resolved.target === 'body' ? resolved.charPos : 0;
+      const lineRatio = resolved.target === 'body' ? resolved.lineRatio : ratio;
+      const applyCaretAndScroll = () => {
+        const el = textareaRef.current;
+        if (!el) return;
+        if (el.value !== body) el.value = body;
+        el.focus({ preventScroll: true });
+        el.setSelectionRange(charPos, charPos);
+        const targetScroll = Math.max(
+          0,
+          Math.round(lineRatio * el.scrollHeight - el.clientHeight * 0.35)
+        );
+        el.scrollTop = targetScroll;
+      };
+      // 同步执行一次以尽量满足 iOS 用户手势栈内的 focus 要求，并在布局稳定后再校正一次 scrollTop
+      applyCaretAndScroll();
+      requestAnimationFrame(() => {
+        applyCaretAndScroll();
+        requestAnimationFrame(() => {
           const el = textareaRef.current;
           if (!el) return;
-          if (el.value !== body) el.value = body;
-          el.focus({ preventScroll: true });
-          el.setSelectionRange(charPos, charPos);
           const targetScroll = Math.max(
             0,
             Math.round(lineRatio * el.scrollHeight - el.clientHeight * 0.35)
           );
           el.scrollTop = targetScroll;
-        };
-        // 同步执行一次以尽量满足 iOS 用户手势栈内的 focus 要求，并在布局稳定后再校正一次 scrollTop
-        applyCaretAndScroll();
-        requestAnimationFrame(() => {
-          applyCaretAndScroll();
-          requestAnimationFrame(() => {
-            const el = textareaRef.current;
-            if (!el) return;
-            const targetScroll = Math.max(
-              0,
-              Math.round(lineRatio * el.scrollHeight - el.clientHeight * 0.35)
-            );
-            el.scrollTop = targetScroll;
-          });
         });
-      }
+      });
     }
     // Intentionally depend on note.path & isEditing only (NOT note.content)
     // so React never resets the DOM textarea value while typing or dictating.
@@ -574,13 +516,10 @@ export const Editor: React.FC<EditorProps> = ({
   }, [note?.content, note?.path, isEditing, isCode, syncDomFromContent]);
 
   const getCurrentDraftFullContent = useCallback((): string => {
-    const title = titleInputRef.current ? titleInputRef.current.value : draftTitleRef.current;
     const body = textareaRef.current ? textareaRef.current.value : draftBodyRef.current;
-    draftTitleRef.current = title;
     draftBodyRef.current = body;
     if (isCode) return body;
-    const joined = joinTitleAndBody(title, body);
-    return attachFrontmatter(draftFrontmatterRef.current, joined);
+    return attachFrontmatter(draftFrontmatterRef.current, body);
   }, [isCode]);
 
   // Commit draft to App.tsx (IndexedDB + state) ONLY on Done / note switch / Cmd+S / background
@@ -655,28 +594,19 @@ export const Editor: React.FC<EditorProps> = ({
         ratio = Math.max(0, Math.min(1, offsetInContainer / Math.max(1, container.scrollHeight)));
       }
       const caretHint = getCaretHintFromPoint(clientX, clientY);
-      const { title, body } = isCode
-        ? { title: '', body: note.content }
-        : splitTitleAndBody(note.content);
-      const resolved = resolvePreviewAnchor(title, body, isCode, snippet, ratio, caretHint);
+      const body = isCode ? note.content : parseNoteFrontmatter(note.content).body;
+      const resolved = resolvePreviewAnchor('', body, isCode, snippet, ratio, caretHint);
 
       // 关键：编辑框在阅读态就已常驻挂载于 DOM，必须在 flushSync 改布局之前、
       // 在当前 touchend/dblclick 同步栈内直接对已存在的输入框调用 focus()，iOS Safari 才会在第 2 下立刻弹出键盘。
       const charPos = resolved.target === 'body' ? resolved.charPos : 0;
       const lineRatio = resolved.target === 'body' ? resolved.lineRatio : ratio;
 
-      if (titleInputRef.current && titleInputRef.current.value !== title) {
-        titleInputRef.current.value = title;
-      }
       if (textareaRef.current && textareaRef.current.value !== body) {
         textareaRef.current.value = body;
       }
 
-      if (resolved.target === 'title' && showTitleInput && titleInputRef.current) {
-        const tEl = titleInputRef.current;
-        tEl.focus();
-        tEl.setSelectionRange(tEl.value.length, tEl.value.length);
-      } else if (textareaRef.current) {
+      if (textareaRef.current) {
         const el = textareaRef.current;
         el.focus({ preventScroll: true });
         el.setSelectionRange(charPos, charPos);
@@ -689,7 +619,7 @@ export const Editor: React.FC<EditorProps> = ({
       });
 
       // 布局展开为全屏编辑态后，立即按真实高度把光标所在行滚入可视区，并在软键盘弹起后再稳一次
-      if (resolved.target !== 'title' && textareaRef.current) {
+      if (textareaRef.current) {
         const el = textareaRef.current;
         if (isMobile) {
           window.scrollTo(0, 0);
@@ -723,7 +653,7 @@ export const Editor: React.FC<EditorProps> = ({
         }, 360);
       }
     },
-    [mode, note, isCode, showTitleInput, isMobile, onChangeMode]
+    [mode, note, isCode, isMobile, onChangeMode]
   );
 
   const markDraftDirty = useCallback(() => {
@@ -797,21 +727,9 @@ export const Editor: React.FC<EditorProps> = ({
 
   const writeFindMatches = useMemo(() => {
     if (mode !== 'write' || !activeFindQuery) return [];
-    const titleText =
-      !isCode && showTitleInput ? (titleInputRef.current?.value ?? draftTitleRef.current) : '';
     const bodyText = textareaRef.current?.value ?? draftBodyRef.current;
-    const titleMatches = titleText
-      ? findTextMatches(titleText, activeFindQuery).map((m) => ({
-          ...m,
-          target: 'title' as const,
-        }))
-      : [];
-    const bodyMatches = findTextMatches(bodyText, activeFindQuery).map((m) => ({
-      ...m,
-      target: 'body' as const,
-    }));
-    return [...titleMatches, ...bodyMatches];
-  }, [mode, activeFindQuery, isCode, showTitleInput, previewSourceContent, draftRevision]);
+    return findTextMatches(bodyText, activeFindQuery);
+  }, [mode, activeFindQuery, previewSourceContent, draftRevision]);
 
   const totalFindMatches =
     mode === 'write'
@@ -861,13 +779,6 @@ export const Editor: React.FC<EditorProps> = ({
     if (matches.length === 0) return;
     const hit = matches[activeFindIndex];
     if (!hit) return;
-    if (hit.target === 'title') {
-      const titleEl = titleInputRef.current;
-      if (!titleEl || document.activeElement === titleEl) return;
-      titleEl.setSelectionRange(hit.start, hit.end);
-      titleEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      return;
-    }
     const ta = textareaRef.current;
     if (!ta) return;
     if (document.activeElement === ta) return;
@@ -1094,17 +1005,20 @@ export const Editor: React.FC<EditorProps> = ({
   const startRename = () => {
     if (!note) return;
     const isCodeRepo = githubConfig?.repoMode === 'code';
-    setDraftPath(isCodeRepo ? note.path : note.path.replace(/\.md$/i, ''));
+    const fileName = note.path.split('/').pop() || note.path;
+    if (!isCodeRepo && isAutoDraftPath(note.path)) {
+      setDraftPath('');
+    } else {
+      setDraftPath(isCodeRepo ? fileName : fileName.replace(/\.(md|markdown|txt)$/i, ''));
+    }
     setIsRenaming(true);
   };
 
   const commitRename = async () => {
     if (!note) return;
-    const cleaned = draftPath.trim().replace(/^\/+|\/+$/g, '');
     setIsRenaming(false);
-    if (!cleaned) return;
     const isCodeRepo = githubConfig?.repoMode === 'code';
-    const finalPath = normalizeNotePath(cleaned, isCodeRepo ? 'code' : 'notes');
+    const finalPath = resolveNoteRenamePath(note.path, draftPath, isCodeRepo ? 'code' : 'notes');
     if (finalPath && finalPath !== note.path) {
       await flushDraft();
       await onRenameNote(note.path, finalPath);
@@ -1255,9 +1169,10 @@ export const Editor: React.FC<EditorProps> = ({
                     if (e.key === 'Enter' && !e.nativeEvent.isComposing) commitRename();
                     if (e.key === 'Escape') setIsRenaming(false);
                   }}
+                  onFocus={(e) => e.currentTarget.select()}
                   onBlur={commitRename}
-                  placeholder="目录/笔记标题"
-                  className="w-full px-2.5 py-1 text-sm rounded-lg bg-paper-surface border border-paper-accent focus:outline-none"
+                  placeholder="输入文件名"
+                  className="w-full px-2.5 py-1 text-[16px] rounded-lg bg-paper-surface border border-paper-accent focus:outline-none"
                 />
                 <button
                   type="button"
@@ -1369,8 +1284,9 @@ export const Editor: React.FC<EditorProps> = ({
                   if (e.key === 'Enter' && !e.nativeEvent.isComposing) commitRename();
                   if (e.key === 'Escape') setIsRenaming(false);
                 }}
+                onFocus={(e) => e.currentTarget.select()}
                 onBlur={commitRename}
-                placeholder="支持路径：目录/标题"
+                placeholder="输入文件名（含 / 可移动目录）"
                 className="w-full px-2.5 py-1 text-sm rounded-lg bg-paper-surface border border-paper-accent focus:outline-none"
               />
               <button
@@ -1712,26 +1628,7 @@ export const Editor: React.FC<EditorProps> = ({
           <div
             className={`flex-1 min-h-0 flex flex-col w-full ${widthClass} mx-auto px-5 md:px-12 pt-3 md:pt-7`}
           >
-            {/* Title Input (uncontrolled, only shown for brand-new blank notes or notes starting with # H1) */}
-            {!isCode && showTitleInput && (
-              <input
-                ref={titleInputRef}
-                type="text"
-                tabIndex={isEditing ? 0 : -1}
-                defaultValue={draftTitleRef.current}
-                onInput={markDraftDirty}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    textareaRef.current?.focus();
-                  }
-                }}
-                placeholder="请输入标题"
-                className={`shrink-0 w-full bg-transparent text-paper-ink placeholder:text-paper-muted font-bold text-[19px] md:text-[22px] leading-[1.35] pb-2 mb-2.5 border-b border-paper-border focus:outline-none ${fontClass}`}
-              />
-            )}
-
-            {/* Body Textarea — the ONLY scrollable surface in mobile write mode */}
+            {/* Pure Markdown Textarea — the ONLY editor surface */}
             <textarea
               ref={textareaRef}
               tabIndex={isEditing ? 0 : -1}
@@ -1746,7 +1643,7 @@ export const Editor: React.FC<EditorProps> = ({
               }}
               onKeyDown={handleTextareaKeyDown}
               onPaste={handlePaste}
-              placeholder="开始写正文，支持 Markdown..."
+              placeholder="开始写 Markdown..."
               spellCheck={false}
               className={`flex-1 min-h-0 w-full resize-none overflow-y-auto overscroll-contain bg-transparent text-paper-ink placeholder:text-paper-muted leading-[1.65] pb-10 md:pb-12 focus:outline-none ${fontClass} ${
                 isEditing ? editorTextSize : 'text-[16px]'

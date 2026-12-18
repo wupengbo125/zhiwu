@@ -4,6 +4,8 @@ import {
   applyLinePrefixEdit,
   applySmartEnterEdit,
   extractHeadings,
+  getNoteDisplayTitle,
+  isAutoDraftPath,
   joinTitleAndBody,
   parseNoteFrontmatter,
   preprocessHighlights,
@@ -268,5 +270,14 @@ describe('Markdown Document Module', () => {
     } finally {
       dp.sanitize = origSanitize;
     }
+  });
+
+  it('treats filename as the single source of truth without substituting body content', () => {
+    expect(getNoteDisplayTitle('交易心法与策略/未命名.md', '# 正文标题\n正文内容')).toBe('未命名');
+    expect(getNoteDisplayTitle('交易心法与策略/大本子.md', '')).toBe('大本子');
+    expect(isAutoDraftPath('交易心法与策略/未命名.md')).toBe(true);
+    expect(isAutoDraftPath('交易心法与策略/未命名-1.md')).toBe(true);
+    expect(isAutoDraftPath('交易心法与策略/未命名-1797577123456.md')).toBe(true);
+    expect(isAutoDraftPath('交易心法与策略/大本子.md')).toBe(false);
   });
 });

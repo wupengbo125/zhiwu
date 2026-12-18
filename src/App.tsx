@@ -24,12 +24,9 @@ import {
   resolveCollisionSafePath,
 } from './lib/workspace';
 import {
-  extractFirstLineTitle,
   extractHeadings,
   isCodeFile,
   upsertNoteTimestamps,
-  isAutoDraftPath,
-  sanitizeFileName,
 } from './lib/markdown';
 import {
   applyAppearanceToDom,
@@ -850,34 +847,9 @@ export default function App() {
     [activePath, persistWorkspaceMeta, reloadFromDB, scheduleAutoSync, showToast]
   );
 
-  // Silently sync filename with the typed title when leaving write mode or switching notes
-  const finalizeAutoTitleIfNeeded = useCallback(
-    async (path: string | null, overrideContent?: string) => {
-      if (!path || !isAutoDraftPath(path)) return;
-      const note = await getNote(path);
-      if (!note || note.status === 'deleted') return;
-      const firstLine = extractFirstLineTitle(overrideContent ?? note.content);
-      if (!firstLine) return;
-      const safeName = sanitizeFileName(firstLine);
-      if (!safeName) return;
-
-      const allNotes = await getAllNotes();
-      const isCodeRepo = configRef.current?.repoMode === 'code';
-      const folder = getFolderOfPath(path) || (isCodeRepo ? null : DEFAULT_FOLDER);
-      const baseCandidate = folder ? `${folder}/${safeName}.md` : `${safeName}.md`;
-      const occupied = allNotes.filter((n) => n.status !== 'deleted').map((n) => n.path);
-      const candidate = resolveCollisionSafePath(baseCandidate, occupied, path);
-      if (candidate !== path) {
-        await handleRenameNote(path, candidate, true);
-      }
-    },
-    [handleRenameNote]
-  );
-
   const handleSelectNote = async (path: string, highlightQuery?: string) => {
     if (activePath && activePath !== path) {
-      const committed = await flushEditorDraftRef.current?.();
-      await finalizeAutoTitleIfNeeded(activePath, committed ?? undefined);
+      await flushEditorDraftRef.current?.();
     }
     setActivePath(path);
     setActiveFolder(getFolderOfPath(path) || (configRef.current?.repoMode === 'code' ? null : DEFAULT_FOLDER));
@@ -906,8 +878,7 @@ export default function App() {
       return;
     }
     return (async () => {
-      const committed = await flushEditorDraftRef.current?.();
-      await finalizeAutoTitleIfNeeded(activePath, committed ?? undefined);
+      await flushEditorDraftRef.current?.();
       setMode(nextMode);
       if (config && navigator.onLine) {
         void runSync(config, true);
@@ -917,8 +888,7 @@ export default function App() {
 
   const createNoteAtPath = async (rawPath: string, initialContent = '') => {
     if (activePath) {
-      const committed = await flushEditorDraftRef.current?.();
-      await finalizeAutoTitleIfNeeded(activePath, committed ?? undefined);
+      await flushEditorDraftRef.current?.();
     }
     const repoMode = configRef.current?.repoMode || 'notes';
     const created = await defaultWorkspaceStore.createNote(getActiveDbNamespace(), rawPath, {
@@ -938,14 +908,13 @@ export default function App() {
   // Notes mode puts every new note into a directory; code mode allows root-level files when no folder is selected
   const handleCreateNote = async (explicitFolder?: string) => {
     if (activePath) {
-      const committed = await flushEditorDraftRef.current?.();
-      await finalizeAutoTitleIfNeeded(activePath, committed ?? undefined);
+      await flushEditorDraftRef.current?.();
     }
     const isCodeRepo = configRef.current?.repoMode === 'code';
     const targetFolder =
       explicitFolder || getFolderOfPath(activePath) || activeFolder || (isCodeRepo ? null : DEFAULT_FOLDER);
-    const tempName = `未命名-${Date.now()}.md`;
-    const rawPath = targetFolder ? `${targetFolder}/${tempName}` : tempName;
+    const baseName = '未命名.md';
+    const rawPath = targetFolder ? `${targetFolder}/${baseName}` : baseName;
     await createNoteAtPath(rawPath, '');
     showToast(targetFolder ? `已在「${targetFolder}」下新建` : '已在根目录新建');
   };
@@ -1225,8 +1194,7 @@ export default function App() {
   };
 
   const handleSaveRepo = async (nextConfig: GitHubConfig, activate = true) => {
-    const committed = await flushEditorDraftRef.current?.();
-    await finalizeAutoTitleIfNeeded(activePath, committed ?? undefined);
+    await flushEditorDraftRef.current?.();
     const { state: nextState, saved: normalized } = defaultRepoRegistry.upsertRepo(
       { repos, activeRepoId },
       nextConfig,

@@ -7,6 +7,7 @@ import {
   createWorkspaceStore,
   normalizeNotePath,
   resolveCollisionSafePath,
+  resolveNoteRenamePath,
 } from './workspace';
 
 function createMemoryStore(): SyncLocalStore {
@@ -62,6 +63,21 @@ describe('WorkspaceStore', () => {
     expect(resolveCollisionSafePath('one/a.md', ['one/a.md', 'one/a-1.md'])).toBe('one/a-2.md');
     expect(resolveCollisionSafePath('Makefile', ['Makefile'])).toBe('Makefile-1');
     expect(resolveCollisionSafePath('one/a.md', ['one/a.md'], 'one/a.md')).toBe('one/a.md');
+  });
+
+  it('preserves the existing folder when renaming by filename only', () => {
+    expect(resolveNoteRenamePath('交易心法与策略/未命名.md', '大本子', 'notes')).toBe(
+      '交易心法与策略/大本子.md'
+    );
+    expect(resolveNoteRenamePath('AI 技术手册/未命名-1797577123456.md', '新笔记', 'notes')).toBe(
+      'AI 技术手册/新笔记.md'
+    );
+    expect(resolveNoteRenamePath('交易心法与策略/旧名.md', '新目录/大本子', 'notes')).toBe(
+      '新目录/大本子.md'
+    );
+    expect(resolveNoteRenamePath('交易心法与策略/旧名.md', '   ', 'notes')).toBeNull();
+    expect(resolveNoteRenamePath('src/app.ts', 'main.ts', 'code')).toBe('src/main.ts');
+    expect(resolveNoteRenamePath('README.md', 'NOTES.md', 'code')).toBe('NOTES.md');
   });
 
   it('tombstones synced notes and removes local-only notes on rename and delete', async () => {
