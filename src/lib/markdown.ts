@@ -13,9 +13,10 @@ export interface TextEditResult {
   selectionEnd: number;
 }
 
-export type PreviewAnchorResolution =
-  | { target: 'title' }
-  | { target: 'body'; charPos: number; lineRatio: number };
+export interface PreviewAnchorResolution {
+  charPos: number;
+  lineRatio: number;
+}
 
 export interface NoteFrontmatterResult {
   frontmatter: string | null;
@@ -454,24 +455,6 @@ export function stripMarkdownLineDecorators(line: string): string {
     .trim();
 }
 
-export function splitTitleAndBody(content: string): { title: string; body: string } {
-  if (!content) return { title: '', body: '' };
-  const { body: stripped } = parseNoteFrontmatter(content);
-  const match = stripped.match(/^#\s+([^\r\n]*)(?:\r?\n)?(?:\r?\n)?([\s\S]*)$/);
-  if (match) {
-    return { title: match[1], body: match[2] };
-  }
-  return { title: '', body: stripped };
-}
-
-export function joinTitleAndBody(title: string, body: string): string {
-  const trimmedTitle = title.replace(/\r\n|\r|\n/g, ' ');
-  if (!trimmedTitle && !body) return '';
-  if (!trimmedTitle) return body;
-  if (!body) return `# ${trimmedTitle}\n\n`;
-  return `# ${trimmedTitle}\n\n${body}`;
-}
-
 export interface PreviewCaretHint {
   /** Text fragment surrounding the exact tapped character in preview DOM */
   fragment: string;
@@ -480,18 +463,11 @@ export interface PreviewCaretHint {
 }
 
 export function resolvePreviewAnchor(
-  title: string,
   body: string,
-  isCode: boolean,
   snippet: string,
   ratio: number,
   caretHint?: PreviewCaretHint | null
 ): PreviewAnchorResolution {
-  const normTitle = stripMarkdownLineDecorators(title);
-  if (!isCode && title && snippet && normTitle && normTitle === snippet) {
-    return { target: 'title' };
-  }
-
   const lines = body.split('\n');
   let matchedLineIdx = -1;
 
@@ -552,7 +528,7 @@ export function resolvePreviewAnchor(
 
   const charPos = lineStartPos + offsetInLine;
   const lineRatio = lines.length > 1 ? matchedLineIdx / (lines.length - 1) : 0;
-  return { target: 'body', charPos, lineRatio };
+  return { charPos, lineRatio };
 }
 
 export function applyLinePrefixEdit(
@@ -650,26 +626,6 @@ export function applySmartEnterEdit(
 export function isAutoDraftPath(path: string): boolean {
   const base = (path.split('/').pop() || path).replace(/\.(md|markdown|txt)$/i, '');
   return /^未命名(?:-\d+)?$/.test(base) || /^_draft-\d+$/.test(base);
-}
-
-export function extractFirstLineTitle(content: string): string | null {
-  const { body: stripped } = parseNoteFrontmatter(content || '');
-  const lines = stripped.split('\n');
-  for (const raw of lines) {
-    const cleaned = stripMarkdownLineDecorators(raw);
-    if (cleaned) {
-      return cleaned.slice(0, 42);
-    }
-  }
-  return null;
-}
-
-export function sanitizeFileName(title: string): string {
-  return title
-    .replace(/[\\/:*?"<>|]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 40);
 }
 
 export function getNoteDisplayTitle(path: string, _content?: string): string {

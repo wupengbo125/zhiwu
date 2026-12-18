@@ -6,13 +6,11 @@ import {
   extractHeadings,
   getNoteDisplayTitle,
   isAutoDraftPath,
-  joinTitleAndBody,
   parseNoteFrontmatter,
   preprocessHighlights,
   renderMarkdown,
   resolveCollisionSafePath,
   resolvePreviewAnchor,
-  splitTitleAndBody,
   toggleMarkdownTask,
   upsertNoteTimestamps,
   wrapSelectionEdit,
@@ -45,15 +43,6 @@ describe('Markdown Document Module', () => {
     expect(toggled).toContain('- [x] second task');
   });
 
-  it('round-trips H1 title and body cleanly', () => {
-    expect(splitTitleAndBody('# Hello\n\nBody text')).toEqual({
-      title: 'Hello',
-      body: 'Body text',
-    });
-    expect(joinTitleAndBody('Hello', 'Body text')).toBe('# Hello\n\nBody text');
-    expect(joinTitleAndBody('', 'Plain body')).toBe('Plain body');
-  });
-
   it('toggles line prefixes and numbered lists accurately', () => {
     const added = applyLinePrefixEdit('alpha\nbeta', 0, 10, '- ');
     expect(added.value).toBe('- alpha\n- beta');
@@ -84,29 +73,17 @@ describe('Markdown Document Module', () => {
     expect(exit?.selectionStart).toBe(0);
   });
 
-  it('resolves preview double-click anchors to title, matched body line, or ratio fallback', () => {
-    expect(resolvePreviewAnchor('My Title', 'line1\nline2', false, 'My Title', 0)).toEqual({
-      target: 'title',
-    });
-
-    const bodyMatch = resolvePreviewAnchor('T', 'alpha\n- [ ] target line\nomega', false, 'target line', 0);
-    expect(bodyMatch.target).toBe('body');
-    if (bodyMatch.target === 'body') {
-      expect(bodyMatch.charPos).toBe('alpha\n- [ ] target line'.length);
-    }
+  it('resolves preview double-click anchors to matched body line or ratio fallback', () => {
+    const bodyMatch = resolvePreviewAnchor('alpha\n- [ ] target line\nomega', 'target line', 0);
+    expect(bodyMatch.charPos).toBe('alpha\n- [ ] target line'.length);
 
     const exactCharMatch = resolvePreviewAnchor(
-      'T',
       'alpha\n- [ ] hello world again\nomega',
-      false,
       'hello world again',
       0,
       { fragment: 'lo world ag', offsetInFragment: 3 }
     );
-    expect(exactCharMatch.target).toBe('body');
-    if (exactCharMatch.target === 'body') {
-      expect(exactCharMatch.charPos).toBe('alpha\n- [ ] hello '.length);
-    }
+    expect(exactCharMatch.charPos).toBe('alpha\n- [ ] hello '.length);
   });
 
   it('stores and preserves created/updated timestamps in YAML frontmatter and renders them under H1', () => {
@@ -116,7 +93,6 @@ describe('Markdown Document Module', () => {
     const firstSaved = upsertNoteTimestamps('# My Note\n\nHello world', t1);
     expect(firstSaved).toContain('created: 2026-12-15 12:22');
     expect(firstSaved).toContain('updated: 2026-12-15 12:22');
-    expect(splitTitleAndBody(firstSaved)).toEqual({ title: 'My Note', body: 'Hello world' });
 
     const withCustomField = firstSaved.replace('updated: 2026-12-15 12:22', 'tags: [journal]\nupdated: 2026-12-15 12:22');
     const secondSaved = upsertNoteTimestamps(withCustomField, t2);
@@ -161,19 +137,14 @@ describe('Markdown Document Module', () => {
     expect(toggled).toContain('  - [ ] not-a-task');
     expect(toggled).toContain('- [x] real task 1');
 
-    const anchor = resolvePreviewAnchor('Git', 'Intro line\n\nUse Git daily for version control', false, 'Use Git daily for version control', 0.9);
-    expect(anchor.target).toBe('body');
+    const anchor = resolvePreviewAnchor('Intro line\n\nUse Git daily for version control', 'Use Git daily for version control', 0.9);
+    expect(anchor.charPos).toBe('Intro line\n\nUse Git daily for version control'.length);
 
     const headings = extractHeadings(' # Leading Space Heading\n\n## Real Section');
     expect(headings).toEqual([
       { id: 'zhiwu-h-0', text: 'Leading Space Heading', level: 1 },
       { id: 'zhiwu-h-1', text: 'Real Section', level: 2 },
     ]);
-
-    expect(splitTitleAndBody('# Hello\r\n\r\nWorld\r\n')).toEqual({
-      title: 'Hello',
-      body: 'World\r\n',
-    });
 
     expect(resolveCollisionSafePath('.env', ['.env'])).toBe('.env-1');
   });

@@ -870,11 +870,3 @@ export function createSyncEngine(options: SyncEngineOptions = {}): SyncEngine {
 }
 
 export const defaultSyncEngine = createSyncEngine();
-
-/** Backwards-compatible helper delegating to the default Sync Engine. */
-export async function syncWithGitHub(
-  config: GitHubConfig,
-  onProgress?: (msg: string) => void
-): Promise<SyncSummary> {
-  return defaultSyncEngine.sync(config, onProgress);
-}

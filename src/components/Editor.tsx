@@ -471,9 +471,7 @@ export const Editor: React.FC<EditorProps> = ({
       const snippet = anchor.snippet;
       const ratio = anchor.ratio;
 
-      const resolved = resolvePreviewAnchor('', body, isCode, snippet, ratio, anchor.caretHint);
-      const charPos = resolved.target === 'body' ? resolved.charPos : 0;
-      const lineRatio = resolved.target === 'body' ? resolved.lineRatio : ratio;
+      const { charPos, lineRatio } = resolvePreviewAnchor(body, snippet, ratio, anchor.caretHint);
       const applyCaretAndScroll = () => {
         const el = textareaRef.current;
         if (!el) return;
@@ -595,12 +593,10 @@ export const Editor: React.FC<EditorProps> = ({
       }
       const caretHint = getCaretHintFromPoint(clientX, clientY);
       const body = isCode ? note.content : parseNoteFrontmatter(note.content).body;
-      const resolved = resolvePreviewAnchor('', body, isCode, snippet, ratio, caretHint);
+      const { charPos, lineRatio } = resolvePreviewAnchor(body, snippet, ratio, caretHint);
 
       // 关键：编辑框在阅读态就已常驻挂载于 DOM，必须在 flushSync 改布局之前、
       // 在当前 touchend/dblclick 同步栈内直接对已存在的输入框调用 focus()，iOS Safari 才会在第 2 下立刻弹出键盘。
-      const charPos = resolved.target === 'body' ? resolved.charPos : 0;
-      const lineRatio = resolved.target === 'body' ? resolved.lineRatio : ratio;
 
       if (textareaRef.current && textareaRef.current.value !== body) {
         textareaRef.current.value = body;
@@ -1677,115 +1673,39 @@ export const Editor: React.FC<EditorProps> = ({
               }}
             >
               <div className="flex items-center gap-0.5 overflow-x-auto no-scrollbar flex-1">
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => applyLinePrefix('## ')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
-                  title="标题 (##)"
-                >
-                  <Hash className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => wrapSelection('**', '**')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
-                  title="加粗 (**)"
-                >
-                  <Bold className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => wrapSelection('==', '==')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
-                  title="高亮 (==)"
-                >
-                  <Highlighter className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => applyLinePrefix('- ')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
-                  title="无序列表 (-)"
-                >
-                  <List className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => applyLinePrefix('1. ')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
-                  title="有序列表 (1.)"
-                >
-                  <ListOrdered className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => applyLinePrefix('- [ ] ')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
-                  title="待办清单 (- [ ])"
-                >
-                  <CheckSquare className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => applyLinePrefix('> ')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
-                  title="引用 (>)"
-                >
-                  <Quote className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => wrapSelection('`', '`')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
-                  title="行内代码 (`)"
-                >
-                  <Code className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => wrapSelection('```\n', '\n```')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
-                  title="代码块 (```)"
-                >
-                  <Terminal className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => wrapSelection('\n---\n')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
-                  title="分割线 (---)"
-                >
-                  <Minus className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => wrapSelection('[', '](https://)')}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub shrink-0"
-                  title="插入链接"
-                >
-                  <Link2 className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => imageInputRef.current?.click()}
-                  disabled={uploadingImage}
-                  className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub disabled:opacity-40 shrink-0"
-                  title="插入图片"
-                >
-                  <ImagePlus className="w-4 h-4" />
-                </button>
+                {(
+                  [
+                    { title: '标题 (##)', icon: Hash, onClick: () => applyLinePrefix('## ') },
+                    { title: '加粗 (**)', icon: Bold, onClick: () => wrapSelection('**', '**') },
+                    { title: '高亮 (==)', icon: Highlighter, onClick: () => wrapSelection('==', '==') },
+                    { title: '无序列表 (-)', icon: List, onClick: () => applyLinePrefix('- ') },
+                    { title: '有序列表 (1.)', icon: ListOrdered, onClick: () => applyLinePrefix('1. ') },
+                    { title: '待办清单 (- [ ])', icon: CheckSquare, onClick: () => applyLinePrefix('- [ ] ') },
+                    { title: '引用 (>)', icon: Quote, onClick: () => applyLinePrefix('> ') },
+                    { title: '行内代码 (`)', icon: Code, onClick: () => wrapSelection('`', '`') },
+                    { title: '代码块 (```)', icon: Terminal, onClick: () => wrapSelection('```\n', '\n```') },
+                    { title: '分割线 (---)', icon: Minus, onClick: () => wrapSelection('\n---\n') },
+                    { title: '插入链接', icon: Link2, onClick: () => wrapSelection('[', '](https://)') },
+                    {
+                      title: '插入图片',
+                      icon: ImagePlus,
+                      onClick: () => imageInputRef.current?.click(),
+                      disabled: uploadingImage,
+                    },
+                  ] as const
+                ).map(({ title, icon: Icon, onClick, ...rest }) => (
+                  <button
+                    key={title}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={onClick}
+                    disabled={'disabled' in rest ? rest.disabled : false}
+                    className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub disabled:opacity-40 shrink-0"
+                    title={title}
+                  >
+                    <Icon className="w-4 h-4" />
+                  </button>
+                ))}
               </div>
               <span className="hidden sm:inline text-[11px] text-paper-muted shrink-0 tabular-nums">
                 {uploadingImage ? '图片上传中...' : `${wordCount} 字`}
