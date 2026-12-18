@@ -39,15 +39,19 @@ export function resolveNoteRenamePath(
   rawInput: string,
   repoMode: RepoMode = 'notes'
 ): string | null {
-  const cleaned = rawInput.trim().replace(/^\/+|\/+$/g, '');
+  const cleaned = rawInput.trim().replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '');
   if (!cleaned) return null;
   const existingFolder = getFolderOfPath(oldPath);
-  const withFolder = cleaned.includes('/')
-    ? cleaned
-    : existingFolder
-      ? `${existingFolder}/${cleaned}`
-      : cleaned;
-  return normalizeNotePath(withFolder, repoMode);
+  if (!cleaned.includes('/')) {
+    const safeBase = cleaned.replace(/^\.+/, '').trim();
+    if (!safeBase) return null;
+    if (repoMode === 'code') {
+      return existingFolder ? `${existingFolder}/${safeBase}` : safeBase;
+    }
+    const withExt = /\.(md|markdown|txt)$/i.test(safeBase) ? safeBase : `${safeBase}.md`;
+    return existingFolder ? `${existingFolder}/${withExt}` : withExt;
+  }
+  return normalizeNotePath(cleaned, repoMode);
 }
 
 export { resolveCollisionSafePath } from './markdown';

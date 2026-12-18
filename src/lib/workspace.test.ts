@@ -78,6 +78,8 @@ describe('WorkspaceStore', () => {
     expect(resolveNoteRenamePath('交易心法与策略/旧名.md', '   ', 'notes')).toBeNull();
     expect(resolveNoteRenamePath('src/app.ts', 'main.ts', 'code')).toBe('src/main.ts');
     expect(resolveNoteRenamePath('README.md', 'NOTES.md', 'code')).toBe('NOTES.md');
+    expect(resolveNoteRenamePath('one-agents.md', 'one-agents', 'notes')).toBe('one-agents.md');
+    expect(resolveNoteRenamePath('one-agents.md', 'agents', 'notes')).toBe('agents.md');
   });
 
   it('tombstones synced notes and removes local-only notes on rename and delete', async () => {
