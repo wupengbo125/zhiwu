@@ -1639,7 +1639,6 @@ export const Editor: React.FC<EditorProps> = ({
               }}
               onKeyDown={handleTextareaKeyDown}
               onPaste={handlePaste}
-              placeholder="开始写 Markdown..."
               spellCheck={false}
               className={`flex-1 min-h-0 w-full resize-none overflow-y-auto overscroll-contain bg-transparent text-paper-ink placeholder:text-paper-muted leading-[1.65] pb-10 md:pb-12 focus:outline-none ${fontClass} ${
                 isEditing ? editorTextSize : 'text-[16px]'
