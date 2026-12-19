@@ -6,6 +6,7 @@ import {
   Download,
   Folder,
   FolderInput,
+  Link2,
   RefreshCw,
   Search,
   Star,
@@ -24,6 +25,7 @@ interface ActionSheetProps {
   onTogglePin: () => void;
   onMoveToFolder: (targetFolder: string) => void;
   onSync: () => void;
+  onCopyFilePath: () => void;
   onCopyMarkdown: () => void;
   onDownloadMarkdown: () => void;
   onDelete: () => void;
@@ -41,6 +43,7 @@ export const ActionSheet: React.FC<ActionSheetProps> = ({
   onTogglePin,
   onMoveToFolder,
   onSync,
+  onCopyFilePath,
   onCopyMarkdown,
   onDownloadMarkdown,
   onDelete,
@@ -158,6 +161,15 @@ export const ActionSheet: React.FC<ActionSheetProps> = ({
 
           {/* Export / Copy Group */}
           <div className="rounded-[20px] bg-paper-surface border-[0.5px] border-paper-border overflow-hidden divide-y divide-paper-border">
+            <button
+              type="button"
+              onClick={() => runAndClose(onCopyFilePath)}
+              className="w-full flex items-center gap-3.5 px-4 min-h-[48px] text-[14.5px] text-paper-ink hover:bg-paper-sub/60 active:bg-paper-sub transition"
+            >
+              <Link2 className="w-[18px] h-[18px] text-paper-muted" />
+              <span>复制文件路径</span>
+            </button>
+
             <button
               type="button"
               onClick={() => runAndClose(onCopyMarkdown)}

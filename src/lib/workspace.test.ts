@@ -5,6 +5,7 @@ import {
   buildFolderTree,
   collectAvailableFolders,
   createWorkspaceStore,
+  formatRepoFilePath,
   normalizeNotePath,
   resolveCollisionSafePath,
   resolveNoteRenamePath,
@@ -80,6 +81,16 @@ describe('WorkspaceStore', () => {
     expect(resolveNoteRenamePath('README.md', 'NOTES.md', 'code')).toBe('NOTES.md');
     expect(resolveNoteRenamePath('one-agents.md', 'one-agents', 'notes')).toBe('one-agents.md');
     expect(resolveNoteRenamePath('one-agents.md', 'agents', 'notes')).toBe('agents.md');
+  });
+
+  it('formats copyable file path with repo name as the first segment', () => {
+    expect(formatRepoFilePath('AI 技术手册/小本本.md', 'wupengbo125/zhiwu-notes')).toBe(
+      'zhiwu-notes/AI 技术手册/小本本.md'
+    );
+    expect(formatRepoFilePath('one-agents.md', 'wupengbo125/one-skills')).toBe(
+      'one-skills/one-agents.md'
+    );
+    expect(formatRepoFilePath('one/笔记.md', null)).toBe('one/笔记.md');
   });
 
   it('tombstones synced notes and removes local-only notes on rename and delete', async () => {

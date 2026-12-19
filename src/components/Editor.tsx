@@ -51,7 +51,7 @@ import {
   wrapSelectionEdit,
 } from '../lib/markdown';
 import { fetchRepoImageDataUrl, uploadBinaryToGitHub } from '../lib/github';
-import { resolveNoteRenamePath } from '../lib/workspace';
+import { formatRepoFilePath, resolveNoteRenamePath } from '../lib/workspace';
 import { findTextMatches, highlightHtmlMatches, splitLineForHighlight } from '../lib/search';
 import { ActionSheet } from './ActionSheet';
 
@@ -974,6 +974,17 @@ export const Editor: React.FC<EditorProps> = ({
     }
   };
 
+  const handleCopyFilePath = async () => {
+    if (!note) return;
+    const fullPath = formatRepoFilePath(note.path, githubConfig?.repo);
+    try {
+      await navigator.clipboard.writeText(fullPath);
+      onToast(`已复制路径：${fullPath}`);
+    } catch {
+      onToast('复制失败');
+    }
+  };
+
   const handleCopyMarkdown = async () => {
     if (!note) return;
     const contentToCopy = isEditing && dirtyRef.current ? getCurrentDraftFullContent() : note.content;
@@ -1887,6 +1898,7 @@ export const Editor: React.FC<EditorProps> = ({
             await flushDraft();
             onSync();
           }}
+          onCopyFilePath={handleCopyFilePath}
           onCopyMarkdown={handleCopyMarkdown}
           onDownloadMarkdown={handleDownloadMarkdown}
           onDelete={() => onDeleteNote(note.path)}
