@@ -90,6 +90,7 @@ describe('WorkspaceStore', () => {
     expect(formatRepoFilePath('one-agents.md', 'wupengbo125/one-skills')).toBe(
       'one-skills/one-agents.md'
     );
+    expect(formatRepoFilePath('one/笔记.md', 'https://github.com/wupengbo125/zhiwu-notes.git')).toBe('zhiwu-notes/one/笔记.md');
     expect(formatRepoFilePath('one/笔记.md', null)).toBe('one/笔记.md');
   });
 

@@ -1553,7 +1553,7 @@ export default function App() {
       {/* Toast */}
       {toast && (
         <div
-          className="fixed left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-paper-ink text-paper-bg text-xs font-medium shadow-lg pointer-events-none"
+          className="fixed left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-32px)] truncate px-4 py-2 rounded-full bg-paper-ink text-paper-bg text-xs font-medium shadow-lg pointer-events-none"
           style={{ bottom: 'calc(28px + env(safe-area-inset-bottom, 0px))' }}
         >
           {toast}

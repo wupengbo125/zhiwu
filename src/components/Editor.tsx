@@ -979,7 +979,7 @@ export const Editor: React.FC<EditorProps> = ({
     const fullPath = formatRepoFilePath(note.path, githubConfig?.repo);
     try {
       await navigator.clipboard.writeText(fullPath);
-      onToast(`已复制路径：${fullPath}`);
+      onToast('已复制文件路径');
     } catch {
       onToast('复制失败');
     }

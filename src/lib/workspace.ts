@@ -57,7 +57,7 @@ export function resolveNoteRenamePath(
 /** Format file path prefixed with repository name as the first segment (e.g. `zhiwu-notes/dir/note.md`). */
 export function formatRepoFilePath(notePath: string, repo?: string | null): string {
   const cleanPath = notePath.trim().replace(/^\/+/, '');
-  const repoName = repo?.trim().replace(/\/+$/, '').split('/').pop()?.trim();
+  const repoName = repo?.trim().replace(/\/+$/, '').replace(/\.git$/i, '').split('/').pop()?.trim();
   return repoName ? `${repoName}/${cleanPath}` : cleanPath;
 }
 
