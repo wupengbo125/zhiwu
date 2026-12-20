@@ -1,4 +1,5 @@
-const CACHE_NAME = 'zhiwu-shell-v21';
+const CACHE_NAME = 'zhiwu-shell-v22';
+const APP_SHELL_KEY = '/';
 const APP_SHELL_STATIC = [
   '/manifest.webmanifest?v=6',
   '/apple-touch-icon.png?v=6',
@@ -31,22 +32,32 @@ function isHtmlResponse(res) {
 }
 
 /**
- * Atomically refresh /index.html and all /assets/* bundles it references.
- * Never overwrites cached /index.html unless every referenced asset is cached first,
- * preventing a half-updated shell from causing a white screen or network stall.
+ * Always construct a clean non-redirected Response for cached HTML.
+ * Safari/WebKit rejects any `res.redirected === true` response for `navigate` requests
+ * (e.g. Cloudflare Pages 308-redirects /index.html -> /).
+ */
+function buildCleanHtmlResponse(htmlText) {
+  return new Response(htmlText, {
+    status: 200,
+    headers: { 'Content-Type': 'text/html; charset=utf-8' },
+  });
+}
+
+/**
+ * Atomically refresh `/` and all `/assets/*` bundles it references.
+ * Never overwrites cached `/` unless every referenced asset is cached first.
  */
 async function refreshAppShell() {
   const cache = await caches.open(CACHE_NAME);
-  const prevHtmlRes = await cache.match('/index.html');
+  const prevHtmlRes = await cache.match(APP_SHELL_KEY);
   const prevAssets = new Set(prevHtmlRes ? extractAssetUrls(await prevHtmlRes.text()) : []);
 
-  const res = await fetch('/index.html', { cache: 'no-cache' });
+  const res = await fetch(APP_SHELL_KEY, { cache: 'no-cache' });
   if (!isHtmlResponse(res)) return null;
 
-  const htmlText = await res.clone().text();
+  const htmlText = await res.text();
   const nextAssets = extractAssetUrls(htmlText);
 
-  // Cache every referenced hashed asset BEFORE committing the new index.html
   await Promise.all(
     nextAssets.map(async (assetUrl) => {
       const existing = await cache.match(assetUrl);
@@ -59,9 +70,9 @@ async function refreshAppShell() {
     })
   );
 
-  await cache.put('/index.html', res.clone());
+  const cleanHtml = buildCleanHtmlResponse(htmlText);
+  await cache.put(APP_SHELL_KEY, cleanHtml.clone());
 
-  // Prune old /assets/* that belong to neither the new shell nor the previous active shell
   const keepAssets = new Set([...prevAssets, ...nextAssets]);
   const keys = await cache.keys();
   await Promise.all(
@@ -73,7 +84,7 @@ async function refreshAppShell() {
       .map((req) => cache.delete(req))
   );
 
-  return res;
+  return cleanHtml;
 }
 
 self.addEventListener('install', (event) => {
@@ -108,9 +119,9 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
-        const cached = await cache.match('/index.html');
+        const cached = await cache.match(APP_SHELL_KEY);
         const bgRefresh = refreshAppShell().catch(() => null);
-        if (cached) {
+        if (cached && !cached.redirected) {
           event.waitUntil(bgRefresh);
           return cached;
         }
@@ -122,7 +133,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Content-hashed Vite bundles (/assets/*): pure Cache-First (zero redundant network calls)
+  // 2. Content-hashed Vite bundles (/assets/*): pure Cache-First
   if (url.pathname.startsWith('/assets/')) {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
@@ -138,7 +149,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3. Other same-origin static assets (icons, spirits, manifest): Cache-First + background refresh
+  // 3. Other same-origin static assets: Cache-First + background refresh
   event.respondWith(
     caches.open(CACHE_NAME).then(async (cache) => {
       const cached = await cache.match(request);
