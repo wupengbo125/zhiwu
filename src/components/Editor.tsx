@@ -1928,14 +1928,6 @@ export const Editor: React.FC<EditorProps> = ({
                 {(
                   [
                     { title: '标题 (##)', icon: Hash, onClick: () => applyLinePrefix('## ') },
-                    {
-                      key: 'image',
-                      title: uploadingImage ? '图片上传中...' : '插入图片',
-                      icon: uploadingImage ? RefreshCw : ImagePlus,
-                      onClick: () => imageInputRef.current?.click(),
-                      disabled: uploadingImage,
-                      spin: uploadingImage,
-                    },
                     { title: '加粗 (**)', icon: Bold, onClick: () => wrapSelection('**', '**') },
                     { title: '高亮 (==)', icon: Highlighter, onClick: () => wrapSelection('==', '==') },
                     { title: '无序列表 (-)', icon: List, onClick: () => applyLinePrefix('- ') },
@@ -1946,6 +1938,14 @@ export const Editor: React.FC<EditorProps> = ({
                     { title: '代码块 (```)', icon: Terminal, onClick: () => wrapSelection('```\n', '\n```') },
                     { title: '分割线 (---)', icon: Minus, onClick: () => wrapSelection('\n---\n') },
                     { title: '插入链接', icon: Link2, onClick: () => wrapSelection('[', '](https://)') },
+                    {
+                      key: 'image',
+                      title: uploadingImage ? '图片上传中...' : '插入图片',
+                      icon: uploadingImage ? RefreshCw : ImagePlus,
+                      onClick: () => imageInputRef.current?.click(),
+                      disabled: uploadingImage,
+                      spin: uploadingImage,
+                    },
                   ] as const
                 ).map(({ title, icon: Icon, onClick, ...rest }) => (
                   <button
