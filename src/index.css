@@ -437,7 +437,6 @@ button,
 }
 
 .prose-zhiwu h1 {
-  text-wrap: balance;
   font-size: 1.48em;
   font-weight: 700;
   line-height: 1.32;
@@ -468,7 +467,6 @@ button,
 }
 
 .prose-zhiwu h2 {
-  text-wrap: balance;
   font-size: 1.35em;
   font-weight: 700;
   line-height: 1.38;
@@ -480,7 +478,6 @@ button,
 }
 
 .prose-zhiwu h3 {
-  text-wrap: balance;
   font-size: 1.14em;
   font-weight: 600;
   line-height: 1.45;

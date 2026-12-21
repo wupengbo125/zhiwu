@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fetchFileByPath, fetchRepoImageDataUrl, normalizeRepoSlug } from './github';
+import { fetchFileByPath, fetchRepoImageDataUrl, normalizeRepoSlug, resolveRepoAssetCandidates } from './github';
 
 describe('GitHub API helpers', () => {
   it('strips .git even when followed by trailing slashes', () => {
@@ -55,6 +55,44 @@ describe('GitHub API helpers', () => {
       expect(await fetchFileByPath(cfg, 'large.md')).toEqual({ content: 'LARGE_BODY', sha: 'blob-large' });
       expect(await fetchFileByPath(cfg, 'empty-content.md')).toEqual({ content: 'FALLBACK_BODY', sha: 'blob-empty-field' });
       expect(await fetchRepoImageDataUrl(cfg, 'assets/big.png')).toBe(`data:image/png;base64,${btoa('BIG_PNG')}`);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('resolves repo-relative and note-relative asset path candidates', () => {
+    expect(resolveRepoAssetCandidates('assets/img-1.png', 'one/zhiwu.md')).toEqual([
+      'assets/img-1.png',
+      'one/assets/img-1.png',
+    ]);
+    expect(resolveRepoAssetCandidates('../assets/img-1.png', 'one/zhiwu.md')).toEqual([
+      'assets/img-1.png',
+    ]);
+    expect(resolveRepoAssetCandidates('./pic.jpg', 'one/zhiwu.md')).toEqual([
+      'one/pic.jpg',
+      'pic.jpg',
+    ]);
+    expect(resolveRepoAssetCandidates('/assets/root.webp', 'one/zhiwu.md')).toEqual([
+      'assets/root.webp',
+    ]);
+    expect(resolveRepoAssetCandidates('pic.png?v=1#top', 'notes/sub/a.md')).toEqual([
+      'notes/sub/pic.png',
+      'pic.png',
+    ]);
+  });
+
+  it('returns correct MIME types for heic, heif, and avif images', async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ content: btoa('IMG'), encoding: 'base64' }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const cfg = { repo: 'mime/test', branch: 'main', token: 't' };
+      expect(await fetchRepoImageDataUrl(cfg, 'assets/a.heic')).toBe(`data:image/heic;base64,${btoa('IMG')}`);
+      expect(await fetchRepoImageDataUrl(cfg, 'assets/b.heif')).toBe(`data:image/heif;base64,${btoa('IMG')}`);
+      expect(await fetchRepoImageDataUrl(cfg, 'assets/c.avif')).toBe(`data:image/avif;base64,${btoa('IMG')}`);
     } finally {
       vi.unstubAllGlobals();
     }

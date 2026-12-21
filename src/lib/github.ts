@@ -220,6 +220,54 @@ export async function uploadBinaryToGitHub(
 
 const assetUrlCache = new Map<string, string>();
 
+function normalizePosixPath(path: string): string {
+  const parts = path.split('/');
+  const stack: string[] = [];
+  for (const part of parts) {
+    if (!part || part === '.') continue;
+    if (part === '..') {
+      stack.pop();
+    } else {
+      stack.push(part);
+    }
+  }
+  return stack.join('/');
+}
+
+export function resolveRepoAssetCandidates(rawSrc: string, notePath?: string): string[] {
+  const trimmed = rawSrc.trim().split(/[?#]/)[0];
+  if (!trimmed) return [];
+  const noteDir =
+    notePath && notePath.includes('/')
+      ? notePath.split('/').slice(0, -1).join('/')
+      : '';
+
+  const candidates: string[] = [];
+  const add = (p: string) => {
+    const clean = normalizePosixPath(p);
+    if (clean && !candidates.includes(clean)) candidates.push(clean);
+  };
+
+  if (trimmed.startsWith('/')) {
+    add(trimmed.slice(1));
+  } else if (trimmed.startsWith('./') || trimmed.startsWith('../')) {
+    if (noteDir) add(`${noteDir}/${trimmed}`);
+    add(trimmed);
+  } else if (noteDir) {
+    if (trimmed.startsWith('assets/')) {
+      add(trimmed);
+      add(`${noteDir}/${trimmed}`);
+    } else {
+      add(`${noteDir}/${trimmed}`);
+      add(trimmed);
+    }
+  } else {
+    add(trimmed);
+  }
+
+  return candidates;
+}
+
 export async function fetchRepoImageDataUrl(
   config: GitHubConfig,
   assetPath: string
@@ -255,7 +303,17 @@ export async function fetchRepoImageDataUrl(
             ? 'image/gif'
             : ext === 'svg'
               ? 'image/svg+xml'
-              : 'image/png';
+              : ext === 'heic'
+                ? 'image/heic'
+                : ext === 'heif'
+                  ? 'image/heif'
+                  : ext === 'avif'
+                    ? 'image/avif'
+                    : ext === 'bmp'
+                      ? 'image/bmp'
+                      : ext === 'ico'
+                        ? 'image/x-icon'
+                        : 'image/png';
     const url = `data:${mime};base64,${base64.replace(/\s/g, '')}`;
     assetUrlCache.set(cacheKey, url);
     return url;

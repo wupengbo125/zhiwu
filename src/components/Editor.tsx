@@ -25,10 +25,12 @@ import {
   PanelLeft,
   Plus,
   Quote,
+  Redo2,
   RefreshCw,
   Search,
   Star,
   Terminal,
+  Undo2,
   X,
 } from 'lucide-react';
 import type { GitHubConfig, NoteRecord } from '../types';
@@ -50,7 +52,17 @@ import {
   upsertNoteTimestamps,
   wrapSelectionEdit,
 } from '../lib/markdown';
-import { fetchRepoImageDataUrl, uploadBinaryToGitHub } from '../lib/github';
+import { fetchRepoImageDataUrl, resolveRepoAssetCandidates, uploadBinaryToGitHub } from '../lib/github';
+import {
+  canRedo,
+  canUndo,
+  createHistory,
+  pushHistory,
+  stepRedo,
+  stepUndo,
+  type HistoryEntry,
+  type HistoryState,
+} from '../lib/history';
 import { formatRepoFilePath, resolveNoteRenamePath } from '../lib/workspace';
 import { findTextMatches, highlightHtmlMatches, splitLineForHighlight } from '../lib/search';
 import { ActionSheet } from './ActionSheet';
@@ -198,6 +210,10 @@ export const Editor: React.FC<EditorProps> = ({
   const dirtyRef = useRef(false);
   const activeNotePathRef = useRef<string | null>(null);
   const splitDebounceRef = useRef<number | null>(null);
+  const historyRef = useRef<HistoryState>(createHistory(''));
+  const historyDebounceRef = useRef<number | null>(null);
+  const pendingImmediateHistoryRef = useRef(false);
+  const [historyFlags, setHistoryFlags] = useState({ canUndo: false, canRedo: false });
   const pendingDoubleClickAnchorRef = useRef<{
     snippet: string;
     ratio: number;
@@ -386,15 +402,85 @@ export const Editor: React.FC<EditorProps> = ({
   }, [isMobileWrite]);
 
   // Initialize uncontrolled DOM inputs ONLY when note.path changes or entering edit mode
+  const syncHistoryFlags = useCallback(() => {
+    const state = historyRef.current;
+    const currentValue = textareaRef.current ? textareaRef.current.value : draftBodyRef.current;
+    const topValue = state.entries[state.index]?.value;
+    const hasPendingDiff =
+      historyDebounceRef.current !== null && topValue !== undefined && currentValue !== topValue;
+    const nextCanUndo = canUndo(state) || hasPendingDiff;
+    const nextCanRedo = hasPendingDiff ? false : canRedo(state);
+    setHistoryFlags((prev) =>
+      prev.canUndo === nextCanUndo && prev.canRedo === nextCanRedo
+        ? prev
+        : { canUndo: nextCanUndo, canRedo: nextCanRedo }
+    );
+  }, []);
+
+  const clearHistoryDebounce = useCallback(() => {
+    if (historyDebounceRef.current) {
+      window.clearTimeout(historyDebounceRef.current);
+      historyDebounceRef.current = null;
+    }
+  }, []);
+
+  const resetHistory = useCallback(
+    (body: string, selStart?: number, selEnd?: number) => {
+      clearHistoryDebounce();
+      pendingImmediateHistoryRef.current = false;
+      const start = selStart ?? body.length;
+      const end = selEnd ?? start;
+      historyRef.current = createHistory(body, start, end);
+      setHistoryFlags((prev) =>
+        !prev.canUndo && !prev.canRedo ? prev : { canUndo: false, canRedo: false }
+      );
+    },
+    [clearHistoryDebounce]
+  );
+
+  const commitHistorySnapshot = useCallback(
+    (value?: string, selStart?: number, selEnd?: number) => {
+      clearHistoryDebounce();
+      const el = textareaRef.current;
+      const nextValue = value ?? (el ? el.value : draftBodyRef.current);
+      const start = selStart ?? (el ? el.selectionStart : nextValue.length);
+      const end = selEnd ?? (el ? el.selectionEnd : start);
+      historyRef.current = pushHistory(historyRef.current, {
+        value: nextValue,
+        selectionStart: start,
+        selectionEnd: end,
+      });
+      syncHistoryFlags();
+    },
+    [clearHistoryDebounce, syncHistoryFlags]
+  );
+
+  const scheduleHistorySnapshot = useCallback(() => {
+    if (pendingImmediateHistoryRef.current) {
+      pendingImmediateHistoryRef.current = false;
+      commitHistorySnapshot();
+      return;
+    }
+    clearHistoryDebounce();
+    const targetPath = activeNotePathRef.current;
+    historyDebounceRef.current = window.setTimeout(() => {
+      historyDebounceRef.current = null;
+      if (activeNotePathRef.current !== targetPath) return;
+      commitHistorySnapshot();
+    }, 400);
+    syncHistoryFlags();
+  }, [clearHistoryDebounce, commitHistorySnapshot, syncHistoryFlags]);
+
   useEffect(() => {
     if (splitDebounceRef.current) {
       window.clearTimeout(splitDebounceRef.current);
       splitDebounceRef.current = null;
     }
+    clearHistoryDebounce();
     setIsRenaming(false);
     setActionSheetOpen(false);
     setSplitPreviewContent(null);
-  }, [note?.path]);
+  }, [note?.path, clearHistoryDebounce]);
 
   const syncDomFromContent = useCallback(
     (content: string, codeMode: boolean) => {
@@ -415,11 +501,12 @@ export const Editor: React.FC<EditorProps> = ({
       if (textareaRef.current) {
         textareaRef.current.value = body;
       }
+      resetHistory(body);
       if (mode === 'split') {
         setSplitPreviewContent(content);
       }
     },
-    [mode]
+    [mode, resetHistory]
   );
 
   useLayoutEffect(() => {
@@ -452,6 +539,11 @@ export const Editor: React.FC<EditorProps> = ({
     if (textareaRef.current && textareaRef.current.value !== body) {
       textareaRef.current.value = body;
     }
+    resetHistory(
+      body,
+      textareaRef.current ? textareaRef.current.selectionStart : body.length,
+      textareaRef.current ? textareaRef.current.selectionEnd : body.length
+    );
 
     if (handledSyncDoubleTapRef.current) {
       handledSyncDoubleTapRef.current = false;
@@ -522,6 +614,9 @@ export const Editor: React.FC<EditorProps> = ({
 
   // Commit draft to App.tsx (IndexedDB + state) ONLY on Done / note switch / Cmd+S / background
   const flushDraft = useCallback(async (): Promise<string | null> => {
+    if (historyDebounceRef.current) {
+      commitHistorySnapshot();
+    }
     const path = activeNotePathRef.current || note?.path;
     if (!path || !dirtyRef.current) return null;
     const rawFullContent = getCurrentDraftFullContent();
@@ -535,7 +630,7 @@ export const Editor: React.FC<EditorProps> = ({
     lastLoadedContentRef.current = fullContent;
     await onChangeContent(path, fullContent);
     return fullContent;
-  }, [getCurrentDraftFullContent, isCode, note?.path, onChangeContent]);
+  }, [commitHistorySnapshot, getCurrentDraftFullContent, isCode, note?.path, onChangeContent]);
 
   useEffect(() => {
     if (!flushDraftRef) return;
@@ -652,23 +747,66 @@ export const Editor: React.FC<EditorProps> = ({
     [mode, note, isCode, isMobile, onChangeMode]
   );
 
-  const markDraftDirty = useCallback(() => {
-    dirtyRef.current = true;
-    setIsDraftDirty(true);
-    const full = getCurrentDraftFullContent();
-    const countSource = isCode ? full : parseNoteFrontmatter(full).body;
-    setDraftWordCount(countSource.replace(/\s+/g, '').length);
-    setDraftRevision((r) => r + 1);
-    if (mode === 'split') {
-      if (splitDebounceRef.current) window.clearTimeout(splitDebounceRef.current);
-      const targetPath = activeNotePathRef.current;
-      splitDebounceRef.current = window.setTimeout(() => {
-        splitDebounceRef.current = null;
-        if (activeNotePathRef.current !== targetPath) return;
-        setSplitPreviewContent(full);
-      }, 220);
+  const markDraftDirty = useCallback(
+    (options?: { recordHistory?: boolean }) => {
+      dirtyRef.current = true;
+      setIsDraftDirty(true);
+      const full = getCurrentDraftFullContent();
+      const countSource = isCode ? full : parseNoteFrontmatter(full).body;
+      setDraftWordCount(countSource.replace(/\s+/g, '').length);
+      setDraftRevision((r) => r + 1);
+      if (options?.recordHistory !== false) {
+        scheduleHistorySnapshot();
+      }
+      if (mode === 'split') {
+        if (splitDebounceRef.current) window.clearTimeout(splitDebounceRef.current);
+        const targetPath = activeNotePathRef.current;
+        splitDebounceRef.current = window.setTimeout(() => {
+          splitDebounceRef.current = null;
+          if (activeNotePathRef.current !== targetPath) return;
+          setSplitPreviewContent(full);
+        }, 220);
+      }
+    },
+    [getCurrentDraftFullContent, isCode, mode, scheduleHistorySnapshot]
+  );
+
+  const applyHistoryEntry = useCallback(
+    (entry: HistoryEntry) => {
+      const el = textareaRef.current;
+      if (!el) return;
+      const wasFocused = document.activeElement === el;
+      el.value = entry.value;
+      draftBodyRef.current = entry.value;
+      if (wasFocused) {
+        el.setSelectionRange(entry.selectionStart, entry.selectionEnd);
+        scrollTextareaCaretIntoView(el);
+      }
+      markDraftDirty({ recordHistory: false });
+      syncHistoryFlags();
+    },
+    [markDraftDirty, syncHistoryFlags]
+  );
+
+  const handleUndo = useCallback(() => {
+    if (historyDebounceRef.current) {
+      commitHistorySnapshot();
     }
-  }, [getCurrentDraftFullContent, mode]);
+    const res = stepUndo(historyRef.current);
+    if (!res.entry) return;
+    historyRef.current = res.state;
+    applyHistoryEntry(res.entry);
+  }, [commitHistorySnapshot, applyHistoryEntry]);
+
+  const handleRedo = useCallback(() => {
+    if (historyDebounceRef.current) {
+      commitHistorySnapshot();
+    }
+    const res = stepRedo(historyRef.current);
+    if (!res.entry) return;
+    historyRef.current = res.state;
+    applyHistoryEntry(res.entry);
+  }, [commitHistorySnapshot, applyHistoryEntry]);
 
   useEffect(() => {
     if (mode !== 'split') {
@@ -686,6 +824,7 @@ export const Editor: React.FC<EditorProps> = ({
   useEffect(() => {
     return () => {
       if (splitDebounceRef.current) window.clearTimeout(splitDebounceRef.current);
+      if (historyDebounceRef.current) window.clearTimeout(historyDebounceRef.current);
     };
   }, []);
 
@@ -803,15 +942,30 @@ export const Editor: React.FC<EditorProps> = ({
   useEffect(() => {
     const container = previewRef.current;
     if (!container || !githubConfig) return;
+    let cancelled = false;
+    const notePath = note?.path;
     const imgs = Array.from(container.querySelectorAll('img'));
     for (const img of imgs) {
       const rawSrc = img.getAttribute('src') || '';
       if (!rawSrc || /^https?:|^data:|^blob:/i.test(rawSrc)) continue;
-      fetchRepoImageDataUrl(githubConfig, rawSrc).then((dataUrl) => {
-        if (dataUrl) img.src = dataUrl;
-      });
+      const candidates = resolveRepoAssetCandidates(rawSrc, notePath);
+      if (candidates.length === 0) continue;
+      (async () => {
+        for (const candidate of candidates) {
+          if (cancelled) return;
+          const dataUrl = await fetchRepoImageDataUrl(githubConfig, candidate);
+          if (cancelled) return;
+          if (dataUrl) {
+            img.src = dataUrl;
+            return;
+          }
+        }
+      })();
     }
-  }, [renderedHtml, githubConfig, mode]);
+    return () => {
+      cancelled = true;
+    };
+  }, [renderedHtml, githubConfig, mode, note?.path]);
 
   const wordCount = useMemo(() => {
     if (isEditing) return draftWordCount;
@@ -833,13 +987,17 @@ export const Editor: React.FC<EditorProps> = ({
   ) => {
     const el = textareaRef.current;
     if (!el) return;
+    if (historyDebounceRef.current) {
+      commitHistorySnapshot(el.value, el.selectionStart, el.selectionEnd);
+    }
     const wasFocused = document.activeElement === el;
     el.value = nextValue;
     draftBodyRef.current = nextValue;
     if (wasFocused) {
       el.setSelectionRange(selStart, selEnd);
     }
-    markDraftDirty();
+    markDraftDirty({ recordHistory: false });
+    commitHistorySnapshot(nextValue, selStart, selEnd);
     if (!wasFocused) {
       requestAnimationFrame(() => {
         el.focus();
@@ -869,6 +1027,24 @@ export const Editor: React.FC<EditorProps> = ({
     if (!note) return;
     const el = e.currentTarget;
 
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.nativeEvent.isComposing) {
+      const key = e.key.toLowerCase();
+      if (key === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          handleRedo();
+        } else {
+          handleUndo();
+        }
+        return;
+      }
+      if (key === 'y' && e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+    }
+
     if (e.key === 'Tab') {
       e.preventDefault();
       const res = wrapSelectionEdit(el.value, el.selectionStart, el.selectionEnd, '  ');
@@ -895,15 +1071,28 @@ export const Editor: React.FC<EditorProps> = ({
     setUploadingImage(true);
     try {
       const base64 = await fileToBase64(file);
-      const ext =
-        (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '') || 'png';
+      const nameExt = file.name.includes('.')
+        ? file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '')
+        : '';
+      const mimeExtMap: Record<string, string> = {
+        'image/jpeg': 'jpg',
+        'image/png': 'png',
+        'image/webp': 'webp',
+        'image/gif': 'gif',
+        'image/svg+xml': 'svg',
+        'image/heic': 'heic',
+        'image/heif': 'heif',
+        'image/avif': 'avif',
+      };
+      const ext = nameExt || mimeExtMap[file.type] || 'png';
       const now = new Date();
       const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(
         now.getDate()
       ).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(
         now.getMinutes()
       ).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`;
-      const assetPath = `assets/img-${stamp}.${ext}`;
+      const rand = Math.random().toString(36).slice(2, 6);
+      const assetPath = `assets/img-${stamp}-${rand}.${ext}`;
       await uploadBinaryToGitHub(githubConfig, assetPath, base64);
       const markdownImg = `![](${assetPath})\n`;
       if (activeNotePathRef.current === targetPath && isEditingRef.current) {
@@ -932,8 +1121,13 @@ export const Editor: React.FC<EditorProps> = ({
       if (file) {
         e.preventDefault();
         handleImageFile(file);
+        return;
       }
     }
+    if (historyDebounceRef.current) {
+      commitHistorySnapshot();
+    }
+    pendingImmediateHistoryRef.current = true;
   };
 
   const handlePreviewClick = async (e: React.MouseEvent<HTMLDivElement>) => {
@@ -1223,6 +1417,28 @@ export const Editor: React.FC<EditorProps> = ({
               <div className="flex items-center gap-0.5">
                 <button
                   type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={handleUndo}
+                  disabled={!historyFlags.canUndo}
+                  className="w-8 h-9 flex items-center justify-center rounded-full text-paper-ink active:bg-paper-sub disabled:opacity-30 transition-colors"
+                  aria-label="撤销"
+                  title="撤销 (Ctrl+Z)"
+                >
+                  <Undo2 className="w-[17px] h-[17px]" strokeWidth={1.9} />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={handleRedo}
+                  disabled={!historyFlags.canRedo}
+                  className="w-8 h-9 flex items-center justify-center rounded-full text-paper-ink active:bg-paper-sub disabled:opacity-30 transition-colors"
+                  aria-label="重做"
+                  title="重做 (Ctrl+Shift+Z)"
+                >
+                  <Redo2 className="w-[17px] h-[17px]" strokeWidth={1.9} />
+                </button>
+                <button
+                  type="button"
                   onClick={handleCancelEdit}
                   className="h-9 px-2 rounded-full text-[14.5px] font-medium text-paper-muted active:bg-paper-sub transition-colors"
                   aria-label="取消编辑"
@@ -1326,6 +1542,32 @@ export const Editor: React.FC<EditorProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {isEditing && (
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={handleUndo}
+                disabled={!historyFlags.canUndo}
+                className="w-8 h-8 flex items-center justify-center rounded-lg text-paper-muted hover:text-paper-ink hover:bg-paper-sub disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-paper-muted transition-colors"
+                aria-label="撤销"
+                title="撤销 (Ctrl/⌘+Z)"
+              >
+                <Undo2 className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={handleRedo}
+                disabled={!historyFlags.canRedo}
+                className="w-8 h-8 flex items-center justify-center rounded-lg text-paper-muted hover:text-paper-ink hover:bg-paper-sub disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-paper-muted transition-colors"
+                aria-label="重做"
+                title="重做 (Ctrl/⌘+Shift+Z)"
+              >
+                <Redo2 className="w-4 h-4" />
+              </button>
+            </div>
+          )}
           {isEditing && isDraftDirty && (
             <button
               type="button"
@@ -1640,7 +1882,7 @@ export const Editor: React.FC<EditorProps> = ({
               ref={textareaRef}
               tabIndex={isEditing ? 0 : -1}
               defaultValue={draftBodyRef.current}
-              onInput={markDraftDirty}
+              onInput={() => markDraftDirty()}
               onFocus={(e) => {
                 const el = e.currentTarget;
                 if (isMobileWrite) {
@@ -1686,6 +1928,14 @@ export const Editor: React.FC<EditorProps> = ({
                 {(
                   [
                     { title: '标题 (##)', icon: Hash, onClick: () => applyLinePrefix('## ') },
+                    {
+                      key: 'image',
+                      title: uploadingImage ? '图片上传中...' : '插入图片',
+                      icon: uploadingImage ? RefreshCw : ImagePlus,
+                      onClick: () => imageInputRef.current?.click(),
+                      disabled: uploadingImage,
+                      spin: uploadingImage,
+                    },
                     { title: '加粗 (**)', icon: Bold, onClick: () => wrapSelection('**', '**') },
                     { title: '高亮 (==)', icon: Highlighter, onClick: () => wrapSelection('==', '==') },
                     { title: '无序列表 (-)', icon: List, onClick: () => applyLinePrefix('- ') },
@@ -1696,24 +1946,19 @@ export const Editor: React.FC<EditorProps> = ({
                     { title: '代码块 (```)', icon: Terminal, onClick: () => wrapSelection('```\n', '\n```') },
                     { title: '分割线 (---)', icon: Minus, onClick: () => wrapSelection('\n---\n') },
                     { title: '插入链接', icon: Link2, onClick: () => wrapSelection('[', '](https://)') },
-                    {
-                      title: '插入图片',
-                      icon: ImagePlus,
-                      onClick: () => imageInputRef.current?.click(),
-                      disabled: uploadingImage,
-                    },
                   ] as const
                 ).map(({ title, icon: Icon, onClick, ...rest }) => (
                   <button
-                    key={title}
+                    key={'key' in rest ? rest.key : title}
                     type="button"
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={onClick}
                     disabled={'disabled' in rest ? rest.disabled : false}
                     className="h-9 min-w-[38px] px-2 rounded-lg flex items-center justify-center text-paper-ink hover:bg-paper-sub active:bg-paper-sub disabled:opacity-40 shrink-0"
                     title={title}
+                    aria-label={title}
                   >
-                    <Icon className="w-4 h-4" />
+                    <Icon className={`w-4 h-4 ${'spin' in rest && rest.spin ? 'animate-spin' : ''}`} />
                   </button>
                 ))}
               </div>
