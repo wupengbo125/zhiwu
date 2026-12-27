@@ -550,6 +550,11 @@ export function applyLinePrefixEdit(
     updatedLines = allNumbered
       ? lines.map((l) => l.replace(/^\d+\.\s/, ''))
       : lines.map((l, idx) => `${idx + 1}. ${l}`);
+  } else if (prefix === '- [ ] ') {
+    const allTasks = lines.every((l) => /^-\s+\[[ xX]\]\s/.test(l));
+    updatedLines = allTasks
+      ? lines.map((l) => l.replace(/^-\s+\[[ xX]\]\s/, ''))
+      : lines.map((l) => prefix + l);
   } else {
     const allPrefixed = lines.every((l) => l.startsWith(prefix));
     updatedLines = allPrefixed
@@ -579,6 +584,108 @@ export function wrapSelectionEdit(
   const selectionStart = start + before.length;
   const selectionEnd = selectionStart + selected.length;
   return { value: nextValue, selectionStart, selectionEnd };
+}
+
+interface EnclosingSpan {
+  outerStart: number;
+  innerStart: number;
+  innerEnd: number;
+  outerEnd: number;
+}
+
+function findEnclosingInlineSpan(
+  value: string,
+  start: number,
+  end: number,
+  marker: string
+): EnclosingSpan | null {
+  if (!marker || marker.includes('\n')) return null;
+  if (value.slice(start, end).includes('\n')) return null;
+
+  const lineStart = start <= 0 ? 0 : value.lastIndexOf('\n', start - 1) + 1;
+  const rawLineEnd = value.indexOf('\n', end);
+  const lineEnd = rawLineEnd === -1 ? value.length : rawLineEnd;
+  const line = value.slice(lineStart, lineEnd);
+
+  const positions: number[] = [];
+  let i = 0;
+  while (i <= line.length - marker.length) {
+    if (line.startsWith(marker, i)) {
+      if (marker === '`') {
+        let runEnd = i + 1;
+        while (runEnd < line.length && line[runEnd] === '`') runEnd += 1;
+        if (runEnd - i === 1) positions.push(i);
+        i = runEnd;
+        continue;
+      }
+      positions.push(i);
+      i += marker.length;
+    } else {
+      i += 1;
+    }
+  }
+
+  for (let p = 0; p + 1 < positions.length; p += 2) {
+    const outerStart = lineStart + positions[p];
+    const innerStart = outerStart + marker.length;
+    const innerEnd = lineStart + positions[p + 1];
+    const outerEnd = innerEnd + marker.length;
+    if (outerStart <= start && end <= outerEnd) {
+      return { outerStart, innerStart, innerEnd, outerEnd };
+    }
+  }
+  return null;
+}
+
+function findEnclosingCodeBlock(
+  value: string,
+  start: number,
+  end: number
+): EnclosingSpan | null {
+  const lines = value.split('\n');
+  let offset = 0;
+  let openOuterStart = -1;
+  let openInnerStart = -1;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const lineStart = offset;
+    const lineEnd = offset + line.length;
+    const nextOffset = lineEnd + 1;
+
+    if (openOuterStart === -1) {
+      if (/^\s*```/.test(line)) {
+        openOuterStart = lineStart;
+        openInnerStart = Math.min(value.length, nextOffset);
+      }
+    } else if (/^\s*```\s*$/.test(line)) {
+      const innerEnd = Math.max(openInnerStart, lineStart - 1);
+      const outerEnd = lineEnd;
+      if (openOuterStart <= start && end <= outerEnd) {
+        return { outerStart: openOuterStart, innerStart: openInnerStart, innerEnd, outerEnd };
+      }
+      openOuterStart = -1;
+      openInnerStart = -1;
+    }
+
+    offset = nextOffset;
+  }
+  return null;
+}
+
+function unwrapSpan(value: string, start: number, end: number, span: EnclosingSpan): TextEditResult {
+  const inner = value.slice(span.innerStart, span.innerEnd);
+  const nextValue = value.slice(0, span.outerStart) + inner + value.slice(span.outerEnd);
+  const mapPos = (pos: number) => {
+    if (pos <= span.innerStart) return span.outerStart;
+    if (pos >= span.innerEnd) return span.outerStart + inner.length;
+    return span.outerStart + (pos - span.innerStart);
+  };
+  return {
+    value: nextValue,
+    selectionStart: mapPos(start),
+    selectionEnd: mapPos(end),
+  };
 }
 
 export function toggleWrapEdit(
@@ -612,6 +719,14 @@ export function toggleWrapEdit(
     const inner = selected.slice(before.length, selected.length - after.length);
     const nextValue = value.slice(0, start) + inner + value.slice(end);
     return { value: nextValue, selectionStart: start, selectionEnd: start + inner.length };
+  }
+
+  if (before === after) {
+    const inlineSpan = findEnclosingInlineSpan(value, start, end, before);
+    if (inlineSpan) return unwrapSpan(value, start, end, inlineSpan);
+  } else if (before.startsWith('```') && after.endsWith('```')) {
+    const codeSpan = findEnclosingCodeBlock(value, start, end);
+    if (codeSpan) return unwrapSpan(value, start, end, codeSpan);
   }
 
   return wrapSelectionEdit(value, start, end, before, after);
@@ -664,51 +779,55 @@ export function insertLinkEdit(
   end: number
 ): TextEditResult {
   const selected = value.slice(start, end);
+
+  // Detect any enclosing markdown link [text](url) on the current line (skip image ![alt](url))
+  if (!selected.includes('\n')) {
+    const lineStart = start <= 0 ? 0 : value.lastIndexOf('\n', start - 1) + 1;
+    const rawLineEnd = value.indexOf('\n', end);
+    const lineEnd = rawLineEnd === -1 ? value.length : rawLineEnd;
+    const line = value.slice(lineStart, lineEnd);
+    const linkRe = /\[([^\[\]\n]*)\]\(([^()\n]*)\)/g;
+    let m: RegExpExecArray | null;
+    while ((m = linkRe.exec(line)) !== null) {
+      const outerStart = lineStart + m.index;
+      const outerEnd = outerStart + m[0].length;
+      if (outerStart > 0 && value[outerStart - 1] === '!') continue;
+      if (outerStart <= start && end <= outerEnd) {
+        const text = m[1];
+        const url = m[2];
+        const replacement = text || url;
+        const nextValue = value.slice(0, outerStart) + replacement + value.slice(outerEnd);
+        // Empty link []() -> caret at outerStart; partial link -> restore selection; full link -> caret inside/end of text
+        if (!replacement) {
+          return { value: nextValue, selectionStart: outerStart, selectionEnd: outerStart };
+        }
+        if (!text || !url || (start === outerStart && end === outerEnd)) {
+          return {
+            value: nextValue,
+            selectionStart: outerStart,
+            selectionEnd: outerStart + replacement.length,
+          };
+        }
+        const textStart = outerStart + 1;
+        const textEnd = textStart + text.length;
+        const mapPos = (pos: number) => {
+          if (pos <= textStart) return outerStart;
+          if (pos >= textEnd) return outerStart + text.length;
+          return outerStart + (pos - textStart);
+        };
+        return {
+          value: nextValue,
+          selectionStart: mapPos(start),
+          selectionEnd: mapPos(end),
+        };
+      }
+    }
+  }
+
   if (!selected) {
-    // Toggle off empty link []() when caret sits inside [] or ()
-    if (start >= 1 && value.slice(start - 1, start + 3) === '[]()') {
-      const pos = start - 1;
-      return { value: value.slice(0, pos) + value.slice(start + 3), selectionStart: pos, selectionEnd: pos };
-    }
-    if (start >= 3 && value.slice(start - 3, start + 1) === '[]()') {
-      const pos = start - 3;
-      return { value: value.slice(0, pos) + value.slice(start + 1), selectionStart: pos, selectionEnd: pos };
-    }
-
-    // Toggle off [text]() when caret sits inside ()
-    if (value[start] === ')') {
-      const lineStart = start <= 0 ? 0 : value.lastIndexOf('\n', start - 1) + 1;
-      const match = value.slice(lineStart, start).match(/\[([^\[\]\n]+)\]\($/);
-      if (match) {
-        const text = match[1];
-        const matchStart = start - match[0].length;
-        const nextValue = value.slice(0, matchStart) + text + value.slice(start + 1);
-        return { value: nextValue, selectionStart: matchStart, selectionEnd: matchStart + text.length };
-      }
-    }
-
-    // Toggle off [](url) when caret sits inside []
-    if (start >= 1 && value[start - 1] === '[') {
-      const match = value.slice(start).match(/^\]\(([^()\n]+)\)/);
-      if (match) {
-        const url = match[1];
-        const matchStart = start - 1;
-        const nextValue = value.slice(0, matchStart) + url + value.slice(start + match[0].length);
-        return { value: nextValue, selectionStart: matchStart, selectionEnd: matchStart + url.length };
-      }
-    }
-
     const nextValue = value.slice(0, start) + '[]()' + value.slice(end);
     const pos = start + 1;
     return { value: nextValue, selectionStart: pos, selectionEnd: pos };
-  }
-
-  // Toggle off when an entire [text](url) is selected
-  const linkMatch = selected.match(/^\[([^\[\]\n]*)\]\(([^()\n]*)\)$/);
-  if (linkMatch) {
-    const inner = linkMatch[1] || linkMatch[2];
-    const nextValue = value.slice(0, start) + inner + value.slice(end);
-    return { value: nextValue, selectionStart: start, selectionEnd: start + inner.length };
   }
 
   if (/^https?:\/\//i.test(selected.trim())) {

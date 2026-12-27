@@ -125,6 +125,53 @@ describe('Markdown Document Module', () => {
     expect(fullLinkOff).toEqual({ value: '官网', selectionStart: 0, selectionEnd: 2 });
   });
 
+  it('cancels existing saved formatting when caret is placed anywhere inside it later', () => {
+    // Caret in the middle of saved **bold**, ==highlight==, `code`
+    const boldOff = toggleWrapEdit('这是 **加粗文字** 内容', 7, 7, '**', '**');
+    expect(boldOff).toEqual({ value: '这是 加粗文字 内容', selectionStart: 5, selectionEnd: 5 });
+
+    // Does not wrongly unwrap when caret sits between two separate bold spans
+    const betweenSpans = toggleWrapEdit('**一** 普通 **二**', 7, 7, '**', '**');
+    expect(betweenSpans).toEqual({ value: '**一** 普****通 **二**', selectionStart: 9, selectionEnd: 9 });
+
+    const hiOff = toggleWrapEdit('看 ==高亮词== 吧', 6, 6, '==', '==');
+    expect(hiOff).toEqual({ value: '看 高亮词 吧', selectionStart: 4, selectionEnd: 4 });
+
+    const codeOff = toggleWrapEdit('用 `npm test` 跑', 6, 6, '`', '`');
+    expect(codeOff).toEqual({ value: '用 npm test 跑', selectionStart: 5, selectionEnd: 5 });
+
+    // Caret anywhere inside a saved fenced code block (with language tag)
+    const doc = '前文\n```ts\nconst a = 1;\nconst b = 2;\n```\n后文';
+    const caretInBlock = doc.indexOf('const b');
+    const blockOff = toggleWrapEdit(doc, caretInBlock, caretInBlock, '```\n', '\n```');
+    expect(blockOff.value).toBe('前文\nconst a = 1;\nconst b = 2;\n后文');
+    expect(blockOff.selectionStart).toBe('前文\nconst a = 1;\n'.length);
+
+    // Caret anywhere inside a saved complete markdown link (title or URL)
+    const linkDoc = '访问 [纸坞官网](https://zhiwu.pages.dev) 看看';
+    const inTitle = linkDoc.indexOf('官网');
+    expect(insertLinkEdit(linkDoc, inTitle, inTitle)).toEqual({
+      value: '访问 纸坞官网 看看',
+      selectionStart: 5,
+      selectionEnd: 5,
+    });
+    const inUrl = linkDoc.indexOf('pages.dev');
+    expect(insertLinkEdit(linkDoc, inUrl, inUrl)).toEqual({
+      value: '访问 纸坞官网 看看',
+      selectionStart: 7,
+      selectionEnd: 7,
+    });
+
+    // Does not strip image markdown ![alt](url)
+    const imgDoc = '![图](https://a.com/1.png)';
+    const imgClick = insertLinkEdit(imgDoc, 3, 3);
+    expect(imgClick.value).toBe('![图[]()](https://a.com/1.png)');
+
+    // Checked todo (- [x] ) also toggles off when clicking todo button
+    const todoOff = applyLinePrefixEdit('- [x] 已完成事项', 8, 8, '- [ ] ');
+    expect(todoOff.value).toBe('已完成事项');
+  });
+
   it('handles smart Enter for tasks, bullets, ordered lists, and empty list exit', () => {
     const task = applySmartEnterEdit('- [x] done item', 15, 15);
     expect(task?.value).toBe('- [x] done item\n- [ ] ');
