@@ -13,6 +13,7 @@ import {
   resolvePreviewAnchor,
   toggleMarkdownTask,
   upsertNoteTimestamps,
+  insertLinkEdit,
   wrapSelectionEdit,
 } from './markdown';
 
@@ -59,6 +60,23 @@ describe('Markdown Document Module', () => {
     expect(res.value).toBe('hello **world**');
     expect(res.selectionStart).toBe(8);
     expect(res.selectionEnd).toBe(13);
+  });
+
+  it('inserts empty markdown links without prefilling https://', () => {
+    const empty = insertLinkEdit('see ', 4, 4);
+    expect(empty.value).toBe('see []()');
+    expect(empty.selectionStart).toBe(5);
+    expect(empty.selectionEnd).toBe(5);
+
+    const textSelected = insertLinkEdit('open 官网 now', 5, 7);
+    expect(textSelected.value).toBe('open [官网]() now');
+    expect(textSelected.selectionStart).toBe(10);
+    expect(textSelected.selectionEnd).toBe(10);
+
+    const urlSelected = insertLinkEdit('https://example.com', 0, 19);
+    expect(urlSelected.value).toBe('[](https://example.com)');
+    expect(urlSelected.selectionStart).toBe(1);
+    expect(urlSelected.selectionEnd).toBe(1);
   });
 
   it('handles smart Enter for tasks, bullets, ordered lists, and empty list exit', () => {

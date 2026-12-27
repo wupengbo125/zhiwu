@@ -581,6 +581,28 @@ export function wrapSelectionEdit(
   return { value: nextValue, selectionStart, selectionEnd };
 }
 
+export function insertLinkEdit(
+  value: string,
+  start: number,
+  end: number
+): TextEditResult {
+  const selected = value.slice(start, end);
+  if (!selected) {
+    const nextValue = value.slice(0, start) + '[]()' + value.slice(end);
+    const pos = start + 1;
+    return { value: nextValue, selectionStart: pos, selectionEnd: pos };
+  }
+  if (/^https?:\/\//i.test(selected.trim())) {
+    const url = selected.trim();
+    const nextValue = value.slice(0, start) + `[](${url})` + value.slice(end);
+    const pos = start + 1;
+    return { value: nextValue, selectionStart: pos, selectionEnd: pos };
+  }
+  const nextValue = value.slice(0, start) + `[${selected}]()` + value.slice(end);
+  const pos = start + selected.length + 3;
+  return { value: nextValue, selectionStart: pos, selectionEnd: pos };
+}
+
 export function applySmartEnterEdit(
   value: string,
   start: number,

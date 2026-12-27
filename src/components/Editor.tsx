@@ -50,6 +50,7 @@ import {
   type PreviewCaretHint,
   toggleMarkdownTask,
   upsertNoteTimestamps,
+  insertLinkEdit,
   wrapSelectionEdit,
 } from '../lib/markdown';
 import { fetchRepoImageDataUrl, resolveRepoAssetCandidates, uploadBinaryToGitHub } from '../lib/github';
@@ -1015,11 +1016,18 @@ export const Editor: React.FC<EditorProps> = ({
     replaceTextareaRange(res.value, res.selectionStart, res.selectionEnd);
   };
 
-  // Inline / block wrapper (** , == , ` , ``` , [](https://)) — zero placeholder text
+  // Inline / block wrapper (** , == , ` , ```) — zero placeholder text
   const wrapSelection = (before: string, after = '') => {
     const el = textareaRef.current;
     if (!el || !note) return;
     const res = wrapSelectionEdit(el.value, el.selectionStart, el.selectionEnd, before, after);
+    replaceTextareaRange(res.value, res.selectionStart, res.selectionEnd);
+  };
+
+  const insertLink = () => {
+    const el = textareaRef.current;
+    if (!el || !note) return;
+    const res = insertLinkEdit(el.value, el.selectionStart, el.selectionEnd);
     replaceTextareaRange(res.value, res.selectionStart, res.selectionEnd);
   };
 
@@ -1937,7 +1945,7 @@ export const Editor: React.FC<EditorProps> = ({
                     { title: '行内代码 (`)', icon: Code, onClick: () => wrapSelection('`', '`') },
                     { title: '代码块 (```)', icon: Terminal, onClick: () => wrapSelection('```\n', '\n```') },
                     { title: '分割线 (---)', icon: Minus, onClick: () => wrapSelection('\n---\n') },
-                    { title: '插入链接', icon: Link2, onClick: () => wrapSelection('[', '](https://)') },
+                    { title: '插入链接', icon: Link2, onClick: insertLink },
                     {
                       key: 'image',
                       title: uploadingImage ? '图片上传中...' : '插入图片',
