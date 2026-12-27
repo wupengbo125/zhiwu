@@ -14,6 +14,8 @@ import {
   toggleMarkdownTask,
   upsertNoteTimestamps,
   insertLinkEdit,
+  toggleDividerEdit,
+  toggleWrapEdit,
   wrapSelectionEdit,
 } from './markdown';
 
@@ -77,6 +79,50 @@ describe('Markdown Document Module', () => {
     expect(urlSelected.value).toBe('[](https://example.com)');
     expect(urlSelected.selectionStart).toBe(1);
     expect(urlSelected.selectionEnd).toBe(1);
+  });
+
+  it('toggles inline/block wrappers, dividers, and links off on second click', () => {
+    // Bold, highlight, inline code, code block: empty caret and selected text round-trip
+    for (const [before, after] of [
+      ['**', '**'],
+      ['==', '=='],
+      ['`', '`'],
+      ['```\n', '\n```'],
+    ] as const) {
+      const inserted = toggleWrapEdit('hello', 5, 5, before, after);
+      const removed = toggleWrapEdit(inserted.value, inserted.selectionStart, inserted.selectionEnd, before, after);
+      expect(removed).toEqual({ value: 'hello', selectionStart: 5, selectionEnd: 5 });
+
+      const wrapped = toggleWrapEdit('hello world', 6, 11, before, after);
+      const unwrapped = toggleWrapEdit(wrapped.value, wrapped.selectionStart, wrapped.selectionEnd, before, after);
+      expect(unwrapped).toEqual({ value: 'hello world', selectionStart: 6, selectionEnd: 11 });
+    }
+
+    // Unwrap when markers themselves are included in selection
+    const outerSelected = toggleWrapEdit('hello **world**', 6, 15, '**', '**');
+    expect(outerSelected).toEqual({ value: 'hello world', selectionStart: 6, selectionEnd: 11 });
+
+    // Divider round-trip
+    const divOn = toggleDividerEdit('hello', 5, 5);
+    expect(divOn.value).toBe('hello\n---\n');
+    const divOff = toggleDividerEdit(divOn.value, divOn.selectionStart, divOn.selectionEnd);
+    expect(divOff).toEqual({ value: 'hello', selectionStart: 5, selectionEnd: 5 });
+
+    // Link round-trips: empty caret, selected text, selected URL, and full link selection
+    const emptyOn = insertLinkEdit('see ', 4, 4);
+    const emptyOff = insertLinkEdit(emptyOn.value, emptyOn.selectionStart, emptyOn.selectionEnd);
+    expect(emptyOff).toEqual({ value: 'see ', selectionStart: 4, selectionEnd: 4 });
+
+    const textOn = insertLinkEdit('open 官网 now', 5, 7);
+    const textOff = insertLinkEdit(textOn.value, textOn.selectionStart, textOn.selectionEnd);
+    expect(textOff).toEqual({ value: 'open 官网 now', selectionStart: 5, selectionEnd: 7 });
+
+    const urlOn = insertLinkEdit('https://example.com', 0, 19);
+    const urlOff = insertLinkEdit(urlOn.value, urlOn.selectionStart, urlOn.selectionEnd);
+    expect(urlOff).toEqual({ value: 'https://example.com', selectionStart: 0, selectionEnd: 19 });
+
+    const fullLinkOff = insertLinkEdit('[官网](https://example.com)', 0, 25);
+    expect(fullLinkOff).toEqual({ value: '官网', selectionStart: 0, selectionEnd: 2 });
   });
 
   it('handles smart Enter for tasks, bullets, ordered lists, and empty list exit', () => {

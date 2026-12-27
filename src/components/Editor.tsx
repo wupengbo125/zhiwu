@@ -51,6 +51,8 @@ import {
   toggleMarkdownTask,
   upsertNoteTimestamps,
   insertLinkEdit,
+  toggleDividerEdit,
+  toggleWrapEdit,
   wrapSelectionEdit,
 } from '../lib/markdown';
 import { fetchRepoImageDataUrl, resolveRepoAssetCandidates, uploadBinaryToGitHub } from '../lib/github';
@@ -1024,6 +1026,20 @@ export const Editor: React.FC<EditorProps> = ({
     replaceTextareaRange(res.value, res.selectionStart, res.selectionEnd);
   };
 
+  const toggleWrap = (before: string, after = '') => {
+    const el = textareaRef.current;
+    if (!el || !note) return;
+    const res = toggleWrapEdit(el.value, el.selectionStart, el.selectionEnd, before, after);
+    replaceTextareaRange(res.value, res.selectionStart, res.selectionEnd);
+  };
+
+  const toggleDivider = () => {
+    const el = textareaRef.current;
+    if (!el || !note) return;
+    const res = toggleDividerEdit(el.value, el.selectionStart, el.selectionEnd);
+    replaceTextareaRange(res.value, res.selectionStart, res.selectionEnd);
+  };
+
   const insertLink = () => {
     const el = textareaRef.current;
     if (!el || !note) return;
@@ -1936,15 +1952,15 @@ export const Editor: React.FC<EditorProps> = ({
                 {(
                   [
                     { title: '标题 (##)', icon: Hash, onClick: () => applyLinePrefix('## ') },
-                    { title: '加粗 (**)', icon: Bold, onClick: () => wrapSelection('**', '**') },
-                    { title: '高亮 (==)', icon: Highlighter, onClick: () => wrapSelection('==', '==') },
+                    { title: '加粗 (**)', icon: Bold, onClick: () => toggleWrap('**', '**') },
+                    { title: '高亮 (==)', icon: Highlighter, onClick: () => toggleWrap('==', '==') },
                     { title: '无序列表 (-)', icon: List, onClick: () => applyLinePrefix('- ') },
                     { title: '有序列表 (1.)', icon: ListOrdered, onClick: () => applyLinePrefix('1. ') },
                     { title: '待办清单 (- [ ])', icon: CheckSquare, onClick: () => applyLinePrefix('- [ ] ') },
                     { title: '引用 (>)', icon: Quote, onClick: () => applyLinePrefix('> ') },
-                    { title: '行内代码 (`)', icon: Code, onClick: () => wrapSelection('`', '`') },
-                    { title: '代码块 (```)', icon: Terminal, onClick: () => wrapSelection('```\n', '\n```') },
-                    { title: '分割线 (---)', icon: Minus, onClick: () => wrapSelection('\n---\n') },
+                    { title: '行内代码 (`)', icon: Code, onClick: () => toggleWrap('`', '`') },
+                    { title: '代码块 (```)', icon: Terminal, onClick: () => toggleWrap('```\n', '\n```') },
+                    { title: '分割线 (---)', icon: Minus, onClick: toggleDivider },
                     { title: '插入链接', icon: Link2, onClick: insertLink },
                     {
                       key: 'image',

@@ -581,6 +581,83 @@ export function wrapSelectionEdit(
   return { value: nextValue, selectionStart, selectionEnd };
 }
 
+export function toggleWrapEdit(
+  value: string,
+  start: number,
+  end: number,
+  before: string,
+  after = ''
+): TextEditResult {
+  const hasSurrounding =
+    start >= before.length &&
+    value.slice(start - before.length, start) === before &&
+    value.slice(end, end + after.length) === after;
+
+  if (hasSurrounding) {
+    const nextValue =
+      value.slice(0, start - before.length) +
+      value.slice(start, end) +
+      value.slice(end + after.length);
+    const selectionStart = start - before.length;
+    const selectionEnd = end - before.length;
+    return { value: nextValue, selectionStart, selectionEnd };
+  }
+
+  const selected = value.slice(start, end);
+  if (
+    selected.length >= before.length + after.length &&
+    selected.startsWith(before) &&
+    selected.endsWith(after)
+  ) {
+    const inner = selected.slice(before.length, selected.length - after.length);
+    const nextValue = value.slice(0, start) + inner + value.slice(end);
+    return { value: nextValue, selectionStart: start, selectionEnd: start + inner.length };
+  }
+
+  return wrapSelectionEdit(value, start, end, before, after);
+}
+
+export function toggleDividerEdit(
+  value: string,
+  start: number,
+  end: number
+): TextEditResult {
+  const divider = '\n---\n';
+  if (start === end) {
+    if (start >= divider.length && value.slice(start - divider.length, start) === divider) {
+      const pos = start - divider.length;
+      return {
+        value: value.slice(0, pos) + value.slice(start),
+        selectionStart: pos,
+        selectionEnd: pos,
+      };
+    }
+
+    const lineStart = start <= 0 ? 0 : value.lastIndexOf('\n', start - 1) + 1;
+    const rawLineEnd = value.indexOf('\n', start);
+    const lineEnd = rawLineEnd === -1 ? value.length : rawLineEnd;
+    if (value.slice(lineStart, lineEnd).trim() === '---') {
+      const removeStart = lineStart > 0 ? lineStart - 1 : lineStart;
+      const removeEnd = rawLineEnd !== -1 && lineStart === 0 ? rawLineEnd + 1 : lineEnd;
+      return {
+        value: value.slice(0, removeStart) + value.slice(removeEnd),
+        selectionStart: removeStart,
+        selectionEnd: removeStart,
+      };
+    }
+  } else if (value.slice(start, end).trim() === '---') {
+    return {
+      value: value.slice(0, start) + value.slice(end),
+      selectionStart: start,
+      selectionEnd: start,
+    };
+  }
+
+  const nextValue = value.slice(0, start) + divider + value.slice(end);
+  const pos = start + divider.length;
+  return { value: nextValue, selectionStart: pos, selectionEnd: pos };
+}
+
 export function insertLinkEdit(
   value: string,
   start: number,
@@ -588,16 +665,59 @@ export function insertLinkEdit(
 ): TextEditResult {
   const selected = value.slice(start, end);
   if (!selected) {
+    // Toggle off empty link []() when caret sits inside [] or ()
+    if (start >= 1 && value.slice(start - 1, start + 3) === '[]()') {
+      const pos = start - 1;
+      return { value: value.slice(0, pos) + value.slice(start + 3), selectionStart: pos, selectionEnd: pos };
+    }
+    if (start >= 3 && value.slice(start - 3, start + 1) === '[]()') {
+      const pos = start - 3;
+      return { value: value.slice(0, pos) + value.slice(start + 1), selectionStart: pos, selectionEnd: pos };
+    }
+
+    // Toggle off [text]() when caret sits inside ()
+    if (value[start] === ')') {
+      const lineStart = start <= 0 ? 0 : value.lastIndexOf('\n', start - 1) + 1;
+      const match = value.slice(lineStart, start).match(/\[([^\[\]\n]+)\]\($/);
+      if (match) {
+        const text = match[1];
+        const matchStart = start - match[0].length;
+        const nextValue = value.slice(0, matchStart) + text + value.slice(start + 1);
+        return { value: nextValue, selectionStart: matchStart, selectionEnd: matchStart + text.length };
+      }
+    }
+
+    // Toggle off [](url) when caret sits inside []
+    if (start >= 1 && value[start - 1] === '[') {
+      const match = value.slice(start).match(/^\]\(([^()\n]+)\)/);
+      if (match) {
+        const url = match[1];
+        const matchStart = start - 1;
+        const nextValue = value.slice(0, matchStart) + url + value.slice(start + match[0].length);
+        return { value: nextValue, selectionStart: matchStart, selectionEnd: matchStart + url.length };
+      }
+    }
+
     const nextValue = value.slice(0, start) + '[]()' + value.slice(end);
     const pos = start + 1;
     return { value: nextValue, selectionStart: pos, selectionEnd: pos };
   }
+
+  // Toggle off when an entire [text](url) is selected
+  const linkMatch = selected.match(/^\[([^\[\]\n]*)\]\(([^()\n]*)\)$/);
+  if (linkMatch) {
+    const inner = linkMatch[1] || linkMatch[2];
+    const nextValue = value.slice(0, start) + inner + value.slice(end);
+    return { value: nextValue, selectionStart: start, selectionEnd: start + inner.length };
+  }
+
   if (/^https?:\/\//i.test(selected.trim())) {
     const url = selected.trim();
     const nextValue = value.slice(0, start) + `[](${url})` + value.slice(end);
     const pos = start + 1;
     return { value: nextValue, selectionStart: pos, selectionEnd: pos };
   }
+
   const nextValue = value.slice(0, start) + `[${selected}]()` + value.slice(end);
   const pos = start + selected.length + 3;
   return { value: nextValue, selectionStart: pos, selectionEnd: pos };
