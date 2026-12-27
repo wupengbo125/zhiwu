@@ -456,6 +456,9 @@ const RepoAccordionCard: React.FC<RepoCardEditorProps> = ({
   );
 };
 
+declare const __APP_VERSION__: string;
+const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0';
+
 export const SettingsContent: React.FC<SettingsContentProps> = ({
   initialSection = 'appearance',
   repos,
@@ -480,6 +483,25 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
   onAfterAction,
 }) => {
   const [section, setSection] = useState<'appearance' | 'sync'>(initialSection);
+  const [reloadingApp, setReloadingApp] = useState(false);
+
+  const handleForceReload = async () => {
+    if (reloadingApp) return;
+    setReloadingApp(true);
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+    } catch {
+      // ignore cleanup failures and still reload
+    }
+    window.location.reload();
+  };
   const [openGroup, setOpenGroup] = useState<'appearance' | 'spirit' | 'typo' | null>(null);
   const [skinGroup, setSkinGroup] = useState<'classic' | 'atmosphere'>(() =>
     SKIN_OPTIONS.find((s) => s.key === skin)?.group === 'atmosphere' ? 'atmosphere' : 'classic'
@@ -915,6 +937,18 @@ export const SettingsContent: React.FC<SettingsContentProps> = ({
           )}
         </div>
       )}
+
+      <div className="pt-2 pb-1 flex justify-center">
+        <button
+          type="button"
+          disabled={reloadingApp}
+          onClick={handleForceReload}
+          title="点击清理缓存并刷新到最新版本"
+          className="text-[11.5px] tabular-nums text-paper-muted/75 hover:text-paper-ink transition-colors py-1 px-2 disabled:opacity-50"
+        >
+          {reloadingApp ? '更新中…' : `version: ${APP_VERSION}`}
+        </button>
+      </div>
     </div>
   );
 };
